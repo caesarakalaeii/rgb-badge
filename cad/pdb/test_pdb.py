@@ -273,6 +273,26 @@ def test_connectors_on_their_edges():
     assert courtyard("U1")[2] > W - 0.5, "ESP32 antenna on the right edge"
 
 
+def test_buttons_push_from_the_edge():
+    # Alps SKRTLAE010 land pattern: the plunger is on the anchor-pad side and sticks out over the
+    # board edge; no copper under it (2 x 1.2 mm between the anchor pads).
+    import pcbnew
+    for ref in ("SW1", "SW2", "SW3"):
+        fp = board().FindFootprintByReference(ref)
+        shapes = [g for g in fp.GraphicalItems() if g.GetLayer() == pcbnew.F_Fab and isinstance(g, pcbnew.PCB_SHAPE)]
+        assert min(mm(g.GetBoundingBox().GetLeft()) for g in shapes) < 0, f"{ref}: plunger must overhang the left edge"
+        y = mm(fp.GetPosition().y)
+        under = pcbnew.BOX2I(pcbnew.VECTOR2I_MM(0.3, y - 1.0), pcbnew.VECTOR2I_MM(1.2, 2.0))
+        for z in board().Zones():
+            if z.IsOnLayer(pcbnew.F_Cu) and not z.GetIsRuleArea():
+                poly = z.GetFilledPolysList(pcbnew.F_Cu)
+                hit = [(x, yy) for x in (0.4, 0.9, 1.4) for yy in (y - 0.9, y, y + 0.9)
+                       if poly.Contains(pcbnew.VECTOR2I_MM(x, yy))]
+                assert not hit, f"{ref}: {z.GetNetname()} copper under the plunger at {hit}"
+        tracks = [t for t in board().GetTracks() if t.IsOnLayer(pcbnew.F_Cu) and t.GetBoundingBox().Intersects(under)]
+        assert not tracks, f"{ref}: track or via under the plunger"
+
+
 def test_matrix_connector_pads():
     # The pads, not just the symbol pins, carry the spec's nets.
     for ref, want in (("J2", {str(n): "GND" if n % 2 else "+5V" for n in range(1, 11)}),
@@ -320,7 +340,7 @@ def test_fab_outputs():
         "U4": (12.0, -62.5, 270), "U5": (40.6, -21.5, 90), "U6": (52.7, -41.0, 270), "Q1": (13.0, -26.55, 0),
         "U8": (10.5, -72.922, 270), "J6": (51.0, -89.5, 0), "U1": (48.015, -68.4, 270),
         "J3": (6.2, -4.408, 180), "J4": (27.925, -85.895, 0), "J5": (3.462, -86.0, 270),
-        "SW1": (2.475, -62.0, 90), "J1": (59.305, -12.5, 270), "J2": (32.38, -15.45, 180),
+        "SW1": (1.725, -62.0, 270), "J1": (59.305, -12.5, 270), "J2": (32.38, -15.45, 180),
     }
     for ref, at in jlc.items():
         assert all(close(a, b, 0.002) for a, b in zip(cpl[ref], at)), (ref, cpl[ref])

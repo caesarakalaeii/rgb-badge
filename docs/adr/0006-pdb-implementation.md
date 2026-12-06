@@ -167,3 +167,21 @@ datasheets.
   - **The board is now maintained in KiCad, not regenerated:** `gen_pcb.py`
     and `route.py` would discard the hand routing. `layout.py` still matches
     the board's placement.
+- **Buttons turned round (2026-12-06).** The first placement had the three
+  SKRTLAE010 switches the wrong way: terminals at the board edge, plungers
+  pointing into the board. It was caught in JLC's placement preview before
+  the order was paid.
+  - Alps's land pattern puts the plunger on the side of the two anchor pads,
+    with the board edge at the anchor pads' outer end and no copper under
+    the plunger (2 × 1.2 mm between the anchor pads).
+  - The switches now sit at x = 1.8 mm, turned 180°. The anchor pads end
+    0.3 mm from the edge (the copper-to-edge rule), so the plunger sticks out
+    0.24 mm; Alps's drawing gives 0.54 mm with pads up to the edge. Travel is
+    0.2 mm, so the shell's button caps need a nub that reaches the plunger.
+  - Each switch has an F.Cu rule area under its plunger: no pour, tracks or
+    vias.
+  - BTN1–3 and the switches' GND vias were re-routed, and SCL's via by SW1
+    moved up 1 mm, clear of the anchor pad.
+  - `test_buttons_push_from_the_edge` checks the direction and the
+    copper-free area. The older check only asked for the courtyard to touch
+    the edge, which the wrong placement also passed.

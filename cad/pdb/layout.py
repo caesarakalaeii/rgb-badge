@@ -44,7 +44,7 @@ PLACE = {
     "U1": (48.65, 68.4, 270),
     # bottom: microSD on the bottom edge, expansion header, buttons and Qwiic on the left edge
     "J4": (28.0, 86.07, 0), "J6": (42.11, 90.77, 90), "J5": (3.4, 86.0, 270),
-    "SW1": (2.4, 62.0, 90), "SW2": (2.4, 69.0, 90), "SW3": (2.4, 76.0, 90),
+    "SW1": (1.8, 62.0, 270), "SW2": (1.8, 69.0, 270), "SW3": (1.8, 76.0, 270),  # plungers over the edge
     # LM5143 small parts: analog set above the IC, drivers and bootstrap below, DCR sense by the CS pins
     "R23": (29.4, 40.0, 90), "C30": (31.2, 40.2, 90), "C28": (33.1, 40.2, 90), "C29": (35.0, 40.2, 90),
     "R24": (36.7, 40.0, 90), "R25": (38.0, 40.0, 90), "R26": (31.0, 51.6, 0), "C31": (31.0, 52.7, 0),
