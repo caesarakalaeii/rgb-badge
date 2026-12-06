@@ -89,8 +89,8 @@ datasheets.
   - In2: power pours (VBUS, VIN, V5_BUCK, +5V) and GND.
   - B.Cu: signals and GND.
 - **Parts:** all on the top side. J2 and J6 are through-hole.
-- **Fabrication (JLCPCB, 2026-12-06):** 1.6 mm, black, ENIG, 1 oz outer and
-  1 oz inner copper, plugged vias, 5 boards assembled.
+- **Fabrication (JLCPCB, ordered 2026-12-06):** 1.6 mm, black, ENIG, 1 oz
+  outer and 1 oz inner copper, plugged vias, 5 boards assembled.
   - ENIG gives the 0.5 mm-pitch QFNs and the LGA microphone and IMU flat pads.
   - JLC's default inner copper is 0.5 oz. 1 oz halves the resistance of In2's
     power pours, which share the 26 A output path.

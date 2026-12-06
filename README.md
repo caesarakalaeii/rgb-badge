@@ -261,7 +261,7 @@ Pitch: 1.5625mm (X) × 1.625mm (Y)
 
 2. **Controller/Power PCB (PDB)**
    - Done: schematic, placement, power copper and routing in `cad/pdb/` ([ADR 0006](docs/adr/0006-pdb-implementation.md))
-   - Done: fab files released to JLCPCB on 2026-12-06 (5 boards assembled: black, ENIG, 1 oz inner copper; Gerbers, JLC BOM and CPL in `cad/pdb/fab/`, placement checked in JLC's preview, [ADR 0004](docs/adr/0004-jlcpcb-assembly-files.md))
+   - Done: ordered from JLCPCB on 2026-12-06 (5 boards assembled: black, ENIG, 1 oz inner copper; Gerbers, JLC BOM and CPL in `cad/pdb/fab/`, placement checked in JLC's preview, [ADR 0004](docs/adr/0004-jlcpcb-assembly-files.md))
    - Bring-up in the order of [`docs/pdb-spec.md`](docs/pdb-spec.md) §8
    - Back shell and cables; light-sensor Qwiic board
 

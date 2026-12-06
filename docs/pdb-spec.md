@@ -1,6 +1,6 @@
 # PDB specification (controller/power board)
 
-- Status: Schematic and layout done (see ADR 0006). Fab files released to JLCPCB on 2026-12-06: 5 boards, assembled.
+- Status: Schematic and layout done (see ADR 0006). Ordered from JLCPCB on 2026-12-06: 5 boards, assembled (PCB Y11-11828714A, assembly SMT026120662670-11828714A).
 - Date: 2026-11-09
 - Architecture decisions: [ADR 0005](adr/0005-pdb-architecture.md)
 - Implementation decisions and deviations from the candidates below:
