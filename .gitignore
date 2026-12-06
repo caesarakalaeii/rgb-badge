@@ -65,3 +65,5 @@ result-*
 # Fab outputs (cad/export_fab.py): keep BOM/centroid CSVs, drop the gerber zip
 !cad/fab/*.csv
 cad/fab/*.zip
+!cad/pdb/fab/*.csv
+cad/pdb/fab/*.zip

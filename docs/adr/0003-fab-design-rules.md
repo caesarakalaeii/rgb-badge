@@ -46,3 +46,6 @@ All of this is done by `cad/add_data_netclass.py` (re-runnable).
   gaps; DRC will reject them.
 - If PCBWay rejects the 0.1 mm via annular ring, the fanout vias need a new
   size, and the LED pitch leaves little room for one.
+- The order went to JLCPCB instead (ADR 0004). JLC's standard capability
+  covers the 0.1 mm floor and the 0.5/0.3 mm vias, so the via question is
+  moot for this order.

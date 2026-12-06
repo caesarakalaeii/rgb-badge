@@ -156,7 +156,8 @@ def test_jlc_outputs(board):
         r = cpl[ref]
         return float(r["Mid X"].removesuffix("mm")), float(r["Mid Y"].removesuffix("mm")), float(r["Rotation"])
     # Bottom angles are read from below; SOT-23-5 and the PowerPAK model sit 90 deg off KiCad's.
-    for ref, rot in (("C1", 135), ("C655", 90), ("U2", 90), ("U1", 0), ("C650", 90), ("DA1", 0),
+    # The polymer cap model (C19270701) is 180 deg off: at 90 JLC put its + on the GND pad.
+    for ref, rot in (("C1", 135), ("C655", 270), ("U2", 90), ("U1", 0), ("C650", 270), ("DA1", 0),
                      ("J2", 180), ("J1", 180)):
         assert close(at(ref)[2], rot), (ref, at(ref))
     # JLC anchors its connector models mid-pads; KiCad's J2 origin is pin 1, J1's is 0.175 mm off.
