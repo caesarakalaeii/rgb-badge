@@ -1,0 +1,55 @@
+(footprint "L_Coilank_APS1010"
+	(version 20241229)
+	(generator "pdb_build_lib")
+	(layer "F.Cu")
+	(descr "COILANK APS1010 molded power inductor")
+	(attr smd)
+	(fp_text reference "REF**"
+		(at 0 -6.75)
+		(layer "F.SilkS")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(fp_text value "L_Coilank_APS1010"
+		(at 0 6.75)
+		(layer "F.Fab")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(fp_rect
+		(start -5.95 -5.5)
+		(end 5.95 5.5)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(layer "F.Fab")
+	)
+	(fp_rect
+		(start -6.2 -5.75)
+		(end 6.2 5.75)
+		(stroke
+			(width 0.05)
+			(type solid)
+		)
+		(layer "F.CrtYd")
+	)
+	(pad "1" smd rect
+		(at -3.55 0)
+		(size 3.4 11)
+		(layers "F.Cu" "F.Paste" "F.Mask")
+	)
+	(pad "2" smd rect
+		(at 3.55 0)
+		(size 3.4 11)
+		(layers "F.Cu" "F.Paste" "F.Mask")
+	)
+)

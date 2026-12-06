@@ -64,19 +64,35 @@ Design decisions are recorded in [`docs/adr/`](docs/adr/).
 - Connectors: J1 data (Molex CLIK-Mate 8-pin), J2 power (JST VH 10-pin, back side, cable exits the top edge)
 - Rounded-rectangle outline with two 5 mm plated lanyard holes in a top band beside J2 ([ADR 0001](docs/adr/0001-board-outline-and-lanyard-mounting.md))
 - Silkscreen artwork in the top-right corner (front view) of both sides, traced from `cad/art/front.png` / `back.png` (1-bit exports of the artist's PSD layers, canvas = board outline) by `cad/add_silkscreen_art.py`
-- Design rules sized for PCBWay standard capability: 0.1 mm track/space floor, data nets in a 0.1 mm `Data` netclass ([ADR 0003](docs/adr/0003-fab-design-rules.md))
+- Design rules within PCBWay and JLCPCB standard capability: 0.1 mm track/space floor, data nets in a 0.1 mm `Data` netclass ([ADR 0003](docs/adr/0003-fab-design-rules.md))
 - Optimized for minimal rework risk
 
 A 100-LED sample board (`cad/led_bage_sample/`) has been fabricated as a reference.
 
-#### 2. Controller/Power PCB
-- ESP32-S3 microcontroller
-- USB-C Power Delivery circuitry
-- Buck converter (PD voltage → 5V)
-- 3.3V regulator for MCU
-- Level shifters (3.3V → 5V for LED data)
-- Power switch and protection
+#### 2. Controller/Power PCB (PDB)
+
+Spec: [`docs/pdb-spec.md`](docs/pdb-spec.md), decisions: [ADR 0005](docs/adr/0005-pdb-architecture.md) (architecture), [ADR 0006](docs/adr/0006-pdb-implementation.md) (parts and layout).
+
+- 65 × 95 mm, 4 layers, all parts on the top side; mounted on the badge back, short J1/J2 cables to the matrix
+- USB-C PD 3.1 EPR sink up to 28 V × 5 A (140 W) via an AP33772S and a back-to-back N-FET VBUS switch, fallbacks to 9 V
+- 2-phase LM5143 buck to 5 V, 26 A peak (248 kHz, inductor-DCR sensing); always-on LMR36520 3.3 V buck
+- ESP32-S3-WROOM-1-N16R8 drives the 8 lanes directly (the matrix buffers them, no level shifters)
+- 3 side buttons, push-push microSD, I²S microphone, LSM6DS3TR-C IMU, 2× TMP102, INA226 on the 5 V output, Qwiic (ambient light sensor goes there), 2×8 expansion header (LoRa etc.)
 - Easy to iterate/upgrade without risking LED matrix
+
+![PDB layout: USB-C, J2 and J1 along the top edge, PD stage on the left, 2-phase buck in the centre, ESP32-S3 with its antenna at the right edge, microSD and the expansion header along the bottom](docs/images/pdb-layout.png)
+
+The PDB's schematic and placement are generated from one netlist file, `cad/pdb/design.py`. The routing was finished by hand after Freerouting, so `pdb.kicad_pcb` is now edited in KiCad and no longer regenerated: `gen_pcb.py` and `route.py` would discard the hand routing. Every connection is routed and DRC is clean apart from silkscreen warnings (see [ADR 0006](docs/adr/0006-pdb-implementation.md)).
+
+```bash
+python3 cad/pdb/build_lib.py      # project-local symbols/footprints (pdb.kicad_sym, pdb.pretty/)
+python3 cad/pdb/gen_schematic.py  # hierarchical schematic, one sheet per block
+python3 cad/pdb/gen_pcb.py        # (rebuilds the board: discards the hand routing) placement, power pours, via arrays
+python3 cad/pdb/route.py          # (same) plane fanout vias, Freerouting (Java 25), then the GND fills
+python3 cad/pdb/test_pdb.py       # netlist vs design.py and the spec, ERC, outline, edges, DRC + parity, fab files with JLC placement
+python3 cad/pdb/jlc_stock.py      # (network) JLC stock of every part
+python3 cad/export_fab.py cad/pdb/fab cad/pdb/pdb.kicad_pcb   # Gerbers, BOM, CPL
+```
 
 **Rationale:** Separating control from display allows safe iteration on USB/PD/MCU without risking the expensive, dense LED field.
 
@@ -109,7 +125,7 @@ A 100-LED sample board (`cad/led_bage_sample/`) has been fabricated as a referen
 - Sufficient GPIO for 8+ parallel data lanes
 - DMA-capable for smooth LED updates
 - Good headroom for complex animations
-- 3.3V I/O (requires level shifting to 5V LEDs)
+- 3.3V I/O (the matrix's 74AHCT1G125 lane buffers take 3.3V logic)
 - Well-supported by Arduino/ESP-IDF ecosystems
 
 ### Power Architecture
@@ -117,20 +133,20 @@ A 100-LED sample board (`cad/led_bage_sample/`) has been fabricated as a referen
 #### Strategy: PD Negotiation → Buck Conversion
 
 ```
-USB-C PD Powerbank (25000mAh, 145W class)
-    ↓ (negotiated at 9V baseline, 12V/15V/20V optional)
-Buck Converter
-    ↓ (5V rail for LEDs)
-LED Matrix (capped brightness in firmware)
+USB-C PD Powerbank (25000mAh, 145W class; USB-C1 up to 140W)
+    ↓ (PD 3.1 EPR up to 28V × 5A, falls back to 20/15/12/9V)
+2-phase Buck Converter
+    ↓ (5V rail for LEDs, 26A peak)
+LED Matrix (power capped in firmware)
     +
-    ↓ (3.3V regulator)
+    ↓ (always-on 3.3V buck from VBUS)
 ESP32-S3 + Logic
 ```
 
 **PD Voltage Selection:**
-- **Baseline: 9V PD** (maximum compatibility)
-- Higher voltages (12V/15V/20V) reduce cable current but may not be universally available
-- Buck converter sized for 8–12A continuous @ 5V (40–60W with safety margin)
+- The highest contract the source offers, up to 28 V EPR (needs a 240 W cable)
+- The firmware derives its 5 V power budget from the contract, corrected by an INA226 and derated by temperature
+- 140 W is a peak: the sustained cap comes from thermal measurements on the first boards ([ADR 0005](docs/adr/0005-pdb-architecture.md))
 
 **Rationale:**
 - Reduces cable/connector current stress
@@ -158,21 +174,10 @@ ESP32-S3 + Logic
 
 ### Signal Integrity
 
-#### Level Shifting
-- ESP32 outputs: 3.3V logic
-- LED inputs: require high VIH @ 5V supply
-- Solution: Fast 3.3V→5V level shifters, one per lane
-
-#### Series Resistors (Multi-Purpose Protection)
-
-**At level shifter output:**
-- 33–68Ω close to shifter
-- Purpose: Signal integrity, prevent overshoot/ringing on short traces
-
-**Optional at matrix connector:**
-- 220–500Ω (stuff if needed)
-- Purpose: Protection against live-plug transients, cable inductance
-- Datasheet recommends "protective resistors" and mentions 20Ω–2kΩ range
+#### Level Shifting and Series Resistors
+- ESP32 outputs: 3.3V logic; the LEDs need VIH ≥ 2.8V at 5V supply
+- On the matrix board, every lane goes through a 74AHCT1G125 buffer (TTL input thresholds, 5V output) and a 330Ω series resistor into the first LED
+- So the PDB drives J1 straight from the ESP32-S3 pins
 
 ## PCB Design Considerations (KiCad)
 
@@ -252,12 +257,13 @@ Pitch: 1.5625mm (X) × 1.625mm (Y)
 
 1. **Matrix PCB Finish**
    - Clear DRC and schematic-parity warnings
-   - Order 5 boards with turnkey assembly from PCBWay or JLCPCB (Gerbers, BOM, centroid in `cad/fab/`)
+   - Done: 5 boards ordered with turnkey assembly from JLCPCB on 2026-11-09 (Gerbers, JLC BOM and CPL in `cad/fab/`, [ADR 0004](docs/adr/0004-jlcpcb-assembly-files.md))
 
-2. **Controller/Power PCB**
-   - Define brightness cap (e.g., max 20W from bank)
-   - Size buck converter and output capacitors
-   - Schematic and layout, mating to J1/J2 on the matrix board
+2. **Controller/Power PCB (PDB)**
+   - Done: schematic, placement, power copper and routing in `cad/pdb/` ([ADR 0006](docs/adr/0006-pdb-implementation.md))
+   - Done: fab files released to JLCPCB on 2026-12-06 (5 boards assembled: black, ENIG, 1 oz inner copper; Gerbers, JLC BOM and CPL in `cad/pdb/fab/`, placement checked in JLC's preview, [ADR 0004](docs/adr/0004-jlcpcb-assembly-files.md))
+   - Bring-up in the order of [`docs/pdb-spec.md`](docs/pdb-spec.md) §8
+   - Back shell and cables; light-sensor Qwiic board
 
 3. **Firmware Architecture**
    - ESP32-S3 parallel output driver using DMA
@@ -278,7 +284,6 @@ Pitch: 1.5625mm (X) × 1.625mm (Y)
 | XL-1010RGBC-2812B LED | 2560 | €0.03 | €76.80 |
 | ESP32-S3 Module | 1 | ~€5 | €5 |
 | Buck Converter IC + passives | 1 | ~€2-5 | €3.50 |
-| Level Shifters (8ch) | 1-2 | ~€1 | €2 |
 | PCBs (Matrix + Controller) | 2 | ~€30-50 | €40 |
 | Connectors, passives, misc | - | - | €10-20 |
 | **Total per badge (estimate)** | | | **~€140-150** |
@@ -311,4 +316,4 @@ This project is licensed under the GNU Affero General Public License v3.0 (AGPL-
 ---
 
 **Project Status:** Active Development
-**Last Updated:** 2026-10-17
+**Last Updated:** 2026-11-09

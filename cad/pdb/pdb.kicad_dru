@@ -1,0 +1,8 @@
+(version 1)
+
+# The manufacturers' land patterns put their NPTH locating holes closer to their own
+# pads than the board-wide 0.25 mm: GCT USB4105 (0.19 mm), Alps SKRTLAE010 boss holes
+# (0.10 mm). Allowed inside those footprints only; JLC drills NPTH after plating.
+(rule "USB-C and side-switch locating holes"
+	(constraint hole_clearance (min 0.09mm))
+	(condition "(A.memberOfFootprint('SW*') && B.memberOfFootprint('SW*')) || (A.memberOfFootprint('J3') && B.memberOfFootprint('J3'))"))
