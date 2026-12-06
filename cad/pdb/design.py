@@ -141,7 +141,7 @@ add("J3", "Connector:USB_C_Receptacle_USB2.0_16P", "Connector_USB:USB_C_Receptac
 add("D1", "Device:D_Zener", "Diode_SMD:D_SMB", "SMBJ28A", ("VBUS", "GND"), "C91924", "SMBJ28A-13-F", "Diodes")
 C("C4", "100nF 50V", "VBUS", "GND", "0603")
 add("D2", "Device:D_Dual_CommonAnode_KKA", "Package_TO_SOT_SMD:SOT-23", "PESD36VS2UT", ("CC1", "CC2", "GND"),
-    "C3706373", "PESD36VS2UT", "Nexperia")
+    "C85381", "PESD36VS2UT", "Nexperia")  # the ,215 reel listing: C3706373 has no footprint in JLC's preview
 R("R7", "5.1k", "CC1", "GND", "1206")
 R("R8", "5.1k", "CC2", "GND", "1206")
 add("U3", "Power_Protection:USBLC6-2SC6", "Package_TO_SOT_SMD:SOT-23-6", "USBLC6-2SC6",

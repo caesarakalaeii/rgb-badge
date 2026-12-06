@@ -90,9 +90,10 @@ preview by eye. Its corrections were computed instead:
 - A fresh upload of the corrected CPL was then checked in the preview: every
   part sits on its pads, and every pin-1 dot and polarity mark matches the
   board's silkscreen. `cad/pdb/test_pdb.py` pins one part of each kind.
-- D2 (PESD36VS2UT, C3706373) has no footprint in JLC's preview, which draws a
-  placeholder. It gets the SOT-23 correction; a SOT-23 fits its pads one way
-  only.
+- D2 (PESD36VS2UT) was first listed as C3706373, which has no footprint in
+  JLC's library: the preview drew a placeholder. It now uses C85381, the same
+  Nexperia part's reel listing, which has one and takes the SOT-23
+  correction.
 
 ## Consequences
 
