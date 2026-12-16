@@ -276,7 +276,15 @@ shell).
     envelope, connector positions, J1/J2 pinout matching the tables above,
     JLC placement of one part of each kind.
 - **Bring-up, in this order:**
-  1. 3.3 V rail and USB enumeration.
+  1. 3.3 V rail and USB enumeration. The flash arrives blank, so a fresh board
+     drops off USB and comes back every ~2.5 s until it is flashed.
+     `firmware/bringup` (`cd firmware/bringup && pio run -t upload && pio
+     device monitor`) then checks the I²C bus, the IMU and the microphone. It
+     prints one line per second: missing and extra I²C addresses, how often
+     SDA and SCL sit low while the bus is idle (it should be never), an
+     accelerometer, gyro and temperature sample, the mic level, and running
+     I²C error and WHO_AM_I counters. It never drives GPIO45, so the LED rail
+     stays off.
   2. PD contract at 9, 20 and 28 V.
   3. The 5 V rail, first into an electronic load (5 → 25 A, efficiency and
      temperature), then into the matrix.
