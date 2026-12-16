@@ -109,9 +109,9 @@
           # just `freerouting` on PATH and needs no download.
           pkgs.freerouting
 
-          # ---- ESP32 firmware: four platformio.ini projects under
-          # test_animations/ (root, bad_apple/, bims/, cat/), all
-          # espressif32 + arduino + FastLED ----
+          # ---- ESP32 firmware: five platformio.ini projects, four under
+          # test_animations/ (root, bad_apple/, bims/, cat/, espressif32 +
+          # arduino + FastLED) and the PDB bring-up probe in firmware/bringup/ ----
           pkgs.platformio
           pkgs.esptool
 
@@ -291,7 +291,7 @@
       # PER-REPO BLOCK 3d -- guards and listings shared by several verbs
       # ======================================================================
       # setup/build/run all act on the platformio.ini in the caller's directory,
-      # which is right (four firmware projects, no default) but was unbounded:
+      # which is right (five firmware projects, no default) but was unbounded:
       # run from an unrelated PlatformIO project, `nix run <flakeref>#build`
       # happily compiled THAT project with this repo's toolchain and dumped a
       # gigabyte of packages into its $PLATFORMIO_CORE_DIR. The case statement
@@ -308,12 +308,12 @@
           "$REPO_ROOT"/*) ;;
           *)
             echo "refusing to act on $PWD: it is outside this checkout ($REPO_ROOT)" >&2
-            echo "cd into test_animations/, test_animations/bad_apple/, test_animations/bims/ or test_animations/cat/ first" >&2
+            echo "cd into firmware/bringup/, test_animations/, test_animations/bad_apple/, test_animations/bims/ or test_animations/cat/ first" >&2
             exit 1
             ;;
         esac
         if [ ! -f platformio.ini ]; then
-          echo "no platformio.ini here -- cd into test_animations/, test_animations/bad_apple/, test_animations/bims/ or test_animations/cat/ first" >&2
+          echo "no platformio.ini here -- cd into firmware/bringup/, test_animations/, test_animations/bad_apple/, test_animations/bims/ or test_animations/cat/ first" >&2
           exit 1
         fi
       '';
@@ -370,7 +370,7 @@
       # `dev-lint cad/` and `dev-test cad/led_bage.kicad_pcb` keep working.
       #
       # The three pio verbs are the one deliberate exception, and only within the
-      # repo: there are FOUR platformio.ini projects here and no sane default
+      # repo: there are FIVE platformio.ini projects here and no sane default
       # among them, so they act on whichever one you have cd'd into -- but
       # pioProject below refuses a cwd outside $REPO_ROOT.
       commands = pkgs: {
