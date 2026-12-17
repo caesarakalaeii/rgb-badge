@@ -262,7 +262,7 @@ Pitch: 1.5625mm (X) × 1.625mm (Y)
 2. **Controller/Power PCB (PDB)**
    - Done: schematic, placement, power copper and routing in `cad/pdb/` ([ADR 0006](docs/adr/0006-pdb-implementation.md))
    - Done: ordered from JLCPCB on 2026-12-06 (5 boards assembled: black, ENIG, 1 oz inner copper; Gerbers, JLC BOM and CPL in `cad/pdb/fab/`, placement checked in JLC's preview, [ADR 0004](docs/adr/0004-jlcpcb-assembly-files.md))
-   - Bring-up in the order of [`docs/pdb-spec.md`](docs/pdb-spec.md) §8
+   - Bring-up in the order of [`docs/pdb-spec.md`](docs/pdb-spec.md) §8. Step 1 was blocked by the AP33772S PD controller failing to start. Measured on 2026-12-17: it fails when VBUS steps up in microseconds (hot plug into a live 5 V port, as on the bench hub) and starts cleanly on a PD charger, which ramps VBUS; whether the board should soften that edge is open ([`docs/pdb-bringup-u2.md`](docs/pdb-bringup-u2.md))
    - Back shell and cables; light-sensor Qwiic board
 
 3. **Firmware Architecture**

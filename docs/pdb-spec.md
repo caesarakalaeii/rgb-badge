@@ -279,12 +279,15 @@ shell).
   1. 3.3 V rail and USB enumeration. The flash arrives blank, so a fresh board
      drops off USB and comes back every ~2.5 s until it is flashed.
      `firmware/bringup` (`cd firmware/bringup && pio run -t upload && pio
-     device monitor`) then checks the I²C bus, the IMU and the microphone. It
-     prints one line per second: missing and extra I²C addresses, how often
-     SDA and SCL sit low while the bus is idle (it should be never), an
-     accelerometer, gyro and temperature sample, the mic level, and running
-     I²C error and WHO_AM_I counters. It never drives GPIO45, so the LED rail
-     stays off.
+     device monitor`) then checks the I²C bus, the IMU and the microphone. At
+     boot it dumps the AP33772S registers at 0x52 and 0x70. It then prints one
+     line per second: missing and extra I²C addresses, how often SDA, SCL and
+     IRQ sit low while the bus is idle (it should be never) with the first
+     SDA and IRQ edges, an accelerometer, gyro and temperature sample, the mic
+     level, and running I²C error and IMU register-readback counters. It
+     never drives GPIO45, so the LED rail stays off. Status: the AP33772S
+     fails to start after a hot plug into a live 5 V port and starts cleanly
+     on a PD charger; see [`pdb-bringup-u2.md`](pdb-bringup-u2.md).
   2. PD contract at 9, 20 and 28 V.
   3. The 5 V rail, first into an electronic load (5 → 25 A, efficiency and
      temperature), then into the matrix.
