@@ -284,13 +284,30 @@ shell).
      line per second: missing and extra I²C addresses, how often SDA, SCL and
      IRQ sit low while the bus is idle (it should be never) with the first
      SDA and IRQ edges, an accelerometer, gyro and temperature sample, the mic
-     level, and running I²C error and IMU register-readback counters. It
-     never drives GPIO45, so the LED rail stays off. Status: the AP33772S
+     level, the AP33772S's voltage and current, the 5 V rail's voltage and
+     current from the INA226, both TMP102 temperatures, and running I²C
+     error and IMU register-readback counters. It
+     drives GPIO45 only on the `e` command of step 3, so the LED rail stays
+     off otherwise. Status: the AP33772S
      fails to start after a hot plug into a live 5 V port and starts cleanly
      on a PD charger; see [`pdb-bringup-u2.md`](pdb-bringup-u2.md).
-  2. PD contract at 9, 20 and 28 V.
+  2. PD contract at 9, 20 and 28 V. The probe lists the source's PDOs (`p`)
+     and requests a fixed one (`r<n>`, never above 28 V). A charger's cable
+     carries no USB data, so the probe also reports and takes commands over
+     Wi-Fi, on TCP port 23; see the tools section of
+     [`pdb-bringup-u2.md`](pdb-bringup-u2.md). Status: 9, 12, 15 and 20 V
+     negotiated on one board from a 20 V, 3 A charger on 2026-12-17
+     (20 V from the power bank as well), by the
+     AP33772S's own voltage reading, and 20.1 V on a meter at the 20 V
+     step. 28 V is open: it needs a 240 W cable, which is not at hand.
   3. The 5 V rail, first into an electronic load (5 → 25 A, efficiency and
-     temperature), then into the matrix.
+     temperature), then into the matrix. No electronic load is at hand, so
+     the order is: no load first, then the matrix. The probe's `e` command
+     turns the buck on for 30 s at a time, `o` turns it off; it refuses
+     below a 9 V contract and switches off on over-current, over-temperature
+     or a failed sensor read. Status: on 2026-12-17 the buck regulated at
+     5.0 V without a load from a 9 V and a 20 V contract on one board (by
+     the INA226 and a meter); no load or scope yet.
   4. One lane, then all 8 at 60 FPS.
   5. Calibrate the power model against the INA226.
   6. A thermal soak to set the sustained cap.

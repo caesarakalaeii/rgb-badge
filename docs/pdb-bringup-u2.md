@@ -6,8 +6,9 @@ Status on the evening of 2026-12-17, after the bring-up session of
 measured (see "Supply ramp" at the end of the evening section): U2 loops
 when its supply steps up in microseconds, as in a hot plug into a live 5 V
 port, and starts cleanly when the supply ramps over 2 to 3 ms, as from a
-PD charger.** Two boards, one of them unmodified: 9 of 9 healthy on a PD
-charger, 5 of 5 stuck on the hub. The I²C pin levels (theory 6), the lead
+PD charger.** Two boards, one of them unmodified: 10 of 10 healthy on a PD
+charger, 5 of 5 stuck on the hub. On the charger U2 then negotiates 9, 12,
+15 and 20 V on request (see "PD contracts on a charger"). The I²C pin levels (theory 6), the lead
 before that, do not decide it. Why a fast edge upsets U2 is not
 understood. This file records what the fault looks like, the state of
 each board, every theory tried with its result, and the next steps, so the
@@ -94,6 +95,12 @@ TEMP 0x1A–0x1C (26–28 °C), VSELMIN 19, OTPTHR and DRTHR 78 (120 °C). The
 datasheet documents only 0x52; **0x70 is also U2**: it vanished from the bus
 when U2's SDA/SCL were cut free.
 
+That snapshot was taken a few milliseconds after power-on. A U2 that has
+settled on the hub (cd:10, 2026-12-17 21:30, 16-bit registers read whole)
+reports STATUS 00, OPMODE 81 (legacy source, CC2), VREQ 5000 mV, IREQ
+3000 mA, VOLTAGE 4720 mV, CURRENT 72 mA, TEMP 27 °C, PD_MSGRLT 00 and no
+source PDOs.
+
 ### Start-up timing (scope, 100 µs resolution, t = 0 at VBUS)
 
 Identical in stuck and healthy plug-ins up to about 2 ms:
@@ -118,12 +125,14 @@ about 4 V for more than 10 s after a healthy session (the switch isolates it).
 |---|---|---|
 | cc:44 | PR #3 (other PC and cable): stuck. 2026-12-16 18:20–18:27: 5 healthy power-ups. 18:39, 20:15: stuck | unmodified |
 | cc:d8 | PR #3: stuck. 2026-12-16: stuck on about 20 plug-ins; healthy at 20:21, 21:20 (came up together with cd:10, whose +3V3 was jumpered to it) and 22:41 (after IPA cleaning). 2026-12-17: healthy when looked at 16 min after the 08:27 plug-in, stuck on the plug-ins at 09:41 and 09:43, still stuck at 12:45 after a reflash of its ESP. SCL pull-up resoldered at about 17:00; **healthy on all 10 plug-ins observed since** (17:06, 17:16, 17:26, 17:30, 17:32, 17:43, and 18:38, 18:42:00, 18:42:20, 18:42:33 with SCL shorted to ground; the last three were quick replugs, 3 to 8 s unplugged). With a FET on SCL from 20:34: stuck on 3 of 3 hot plugs into the hub, healthy on 4 of 4 into a PD charger | **reworked**, see below, plus a level-shifter FET on SCL (see "Supply ramp"). U2 is still off the bus on SDA |
-| cc:bc | PR #3: healthy. 19:08, 20:11: stuck. 2026-12-17 from 21:03: healthy on 5 of 5 plug-ins into a PD charger, stuck on 2 of 2 into the hub (21:08:00, 21:08:36) | unmodified |
+| cc:bc | PR #3: healthy. 19:08, 20:11: stuck. 2026-12-17 from 21:03: healthy on 5 of 5 plug-ins into a PD charger, stuck on 2 of 2 into the hub (21:08:00, 21:08:36). 21:27: healthy on the charger again, contracts up to 20 V | unmodified; on the power bank from 21:32; its 5 V buck ran without a load at 21:49–21:52; left at a 5 V contract, rail off |
 | cc:8c | PR #3: healthy. 19:32: stuck | unmodified |
 | cd:10 | healthy on every plug-in in PR #3 and six on 2026-12-16. 2026-12-17: plugged in at 09:42, **stuck** when first read at 12:38, healthy at 12:42 after a reflash of its ESP, with no power cycle in between | unmodified; was the +3V3 donor via J6 pins 1/3 at 21:14–21:20, check the jumpers are off |
 
-All five run the (uncommitted) `firmware/bringup` probe; cd:10 and cc:d8
-have the build of 2026-12-17 with the dump and bus commands.
+All five run the `firmware/bringup` probe: cd:10 and cc:bc the build of
+2026-12-17 21:50 (sent over the air) with the PD and rail commands and Wi-Fi (192.168.178.57 and .59
+on the bench network), cc:d8 the build of that morning with the dump and
+bus commands, the other two the build of 2026-12-16.
 
 ### Rework on cc:d8
 
@@ -171,9 +180,10 @@ To undo: remove both resistors and bridge both cuts with a wire.
 ## Facts settled on the way
 
 - The 5 V LED rail staying off with the power bank is expected with the
-  probe: it never drives GPIO45, and the LM5143 needs 9–28 V on VIN, which
-  only comes once the ESP asks U2 for a PD contract over I²C (bring-up
-  step 2, no firmware yet). A stuck U2 does not even pass 5 V to VIN.
+  probe: it drives GPIO45 only on its `e` command (until 2026-12-17 21:39
+  not at all), and the LM5143 needs 9–28 V on VIN, which only comes once
+  the ESP asks U2 for a PD contract over I²C (bring-up step 2). A stuck U2
+  does not even pass 5 V to VIN.
 - Datasheet DS46176 Rev. 10-2 points the PDB deviates from: Figure 1 pulls
   SDA/SCL up to V5V and wires DP/DN to the receptacle's D+/D−; the
   recommended operating conditions give VSDA/VSCL 4.37–5.33 V and VDP/VDN
@@ -363,6 +373,99 @@ and not located; a PC's USB-C port (which also switches VBUS on after the
 attach) is untested; and it is not known why the hub's rail sagged in the
 afternoon and not in the evening.
 
+### PD contracts on a charger (21:27 to 21:30)
+
+Bring-up step 2 of `docs/pdb-spec.md` §8, on cc:bc (unmodified), with the
+probe's `p` and `r<n>` commands over Wi-Fi.
+
+cc:bc left the hub at 21:27:16 and answered from the charger at 21:27:35
+with a healthy U2: 0x52 and 0x70 on the bus, SDA quiet. That is the tenth
+healthy start out of ten on a charger. Twelve seconds after power-on U2
+reported STATUS 06 (NEWPDO, READY), OPMODE 02 (PD source, CC1), VREQ
+5000 mV, IREQ 3000 mA, VOLTAGE 5120 mV, and these source PDOs:
+
+| PDO | Word | Meaning |
+|---|---|---|
+| 1 | A032 | fixed 5 V, 3 A |
+| 2 | A05A | fixed 9 V, 3 A |
+| 3 | A078 | fixed 12 V, 3 A |
+| 4 | A096 | fixed 15 V, 3 A |
+| 5 | A0C8 | fixed 20 V, 3 A |
+| 6 | E2D2 | PPS up to 21 V, 3 A |
+
+Each fixed PDO was requested in turn and held for 5 s, the last one for
+longer:
+
+| Time | PD_REQMSG | VREQ | VOLTAGE (U2's ADC) | CURRENT |
+|---|---|---|---|---|
+| 21:27:53 | 2800 | 9000 mV | 9200 mV | 72 mA |
+| 21:28:20 | 3800 | 12000 mV | 12320 mV | 72 mA |
+| 21:28:25 | 4800 | 15000 mV | 15360 mV | 72 mA |
+| 21:28:30 | 5800 | 20000 mV | 20400 mV | 72 mA |
+
+- The new voltage was there in the first report after each request, so
+  within about a second. No I²C error, no SDA pulse, 0x52 and 0x70 present
+  throughout; after 30 s at 20 V, TEMP read 28 °C and the IMU 20.5 °C.
+- PD_MSGRLT read 01 before the first request and after every one.
+- After a request U2 asserts INT (IRQ low 100 %) until STATUS is read.
+- U2's VOLTAGE reads 2.0 to 2.7 % above the nominal voltage at every step
+  (5120 mV at 5 V on the charger, 4720 mV on the hub). A meter on C47 +
+  read 20.1 V during the 20 V contract, so U2 read 1.5 % above the meter
+  and the VBUS switch passes the contract voltage to VIN.
+- CURRENT read 72 mA, three steps of 24 mA, at every voltage and also on
+  the hub. The 3.3 V buck should draw less current as the voltage rises, so
+  the reading is not usable at this level. Not explained.
+
+**On the power bank (21:32).** cc:bc, moved from the charger to the UGREEN
+bank, started healthy there too (1 of 1) and reported PD mode on CC1. The
+bank offered the same six PDOs as the charger, word for word: nothing
+above 3 A, no EPR entry in slots 8 to 13 ten and twenty-five seconds after
+power-on, with PDCONFIG 03 (EPR and PPS/AVS enabled). A source only offers
+5 A and EPR over a cable whose e-marker allows it, and the bench has no
+240 W (5 A, EPR) cable, which fits. 28 V stays untested until there is
+one.
+
+The bank's 20 V works: requested at 21:34:51 (PD_REQMSG 5800), VREQ
+20000 mV, VOLTAGE 20320 to 20400 mV in the first report and still 23 s
+later, bus clean. With the cable at hand the bank therefore gives the
+badge 20 V × 3 A, the 60 W row of the contract table in `docs/pdb-spec.md`
+§2 (about 11 A of LED current).
+
+Limits: one board, one charger, one plug-in into the bank. The meter
+checked the 20 V step on the charger only. Nothing loaded VIN: the 5 V
+buck was off throughout. The Wi-Fi console was used at −49 to −60 dBm, on
+the bench only.
+
+### 5 V rail without a load (21:49 to 21:52)
+
+Bring-up step 3, first part, on cc:bc on the power bank with nothing on
+the 5 V output. The LM5143 ran for the first time on any of the boards.
+
+| Time | Contract | What | Rail (INA226) |
+|---|---|---|---|
+| 21:49:27 | 20 V | `e`, 8 s, then `o` | 5.03 V after 100 ms, then 4.99 to 5.04 V over 13 reports, 0.00 A |
+| 21:51:00 | 20 V | `e` once, no repeat | 4.98 to 5.04 V for 49 reports (30 s), then "rail OFF: hold time over" |
+| 21:51:48 | 9 V | `r2`, then `e` | 5.01 V after 100 ms and in every report |
+| about 21:52:00 | 9 V → 5 V | `r1` with the rail on | "rail OFF: request below 9 V" before the request went out |
+| after | 5 V | `e` | refused |
+
+- Both TMP102s stayed at 26.4 to 26.7 °C, U2's VOLTAGE at the contract
+  voltage, the bus clean, no I²C error.
+- Switched off without a load, the rail falls by about 0.5 V per second
+  at first and still holds 1 V after 50 s.
+- The rail reads steadier at 9 V (5.01 V every time) than at 20 V (4.98 to
+  5.04 V). The INA226 takes single 1.1 ms conversions, so this may be the
+  buck's light-load ripple; it needs the scope.
+
+A meter on the 5 V output read 5 V while the rail was on.
+
+Limits: one board, no load, at most 30 s at a time. No scope on the 5 V
+output yet. Of the probe's switch-off conditions the hold time,
+the `o` command, a request below 9 V and the refusal were exercised;
+over-current, over-temperature, a failed sensor read and a contract that
+drops on its own were not. Voltage changes with the buck running (9 ↔
+20 V) were not tried.
+
 ## Open theories and next steps
 
 **Current plan (2026-12-17, 21:15).** The level shifter of steps A to C is
@@ -371,8 +474,16 @@ not needed to make U2 start; keep those steps only as background.
 I. **Carry on with the bring-up on a PD source.** Step 2 of
    `docs/pdb-spec.md` §8 (ask U2 for a contract over I²C) was blocked only
    by the stuck starts. On a charger the board's USB-C port carries no
-   data, so the firmware needs another way to report (UART on J6, or
-   Wi-Fi).
+   data, so the probe reports over Wi-Fi as well (see "Tools"). Done on
+   2026-12-17 for 9, 12, 15 and 20 V (see "PD contracts on a charger").
+   Open: 28 V. It needs a 240 W (5 A, EPR) cable, which the bench does
+   not have; with the cable at hand the bank offered 3 A PDOs only.
+   Step 3 has started: the 5 V buck regulates without a load (see "5 V
+   rail without a load"). Next there: a meter and the scope on the 5 V
+   output, then the matrix as the load, since no electronic load is at
+   hand. Before the matrix: the probe leaves the eight data lines
+   floating, and its 1 A limit is below what 2560 idle LEDs are expected
+   to draw.
 II. **Find out which sources give a hard edge.** A PC's USB-C port with a
    C-to-C cable, a power bank, the hub. That decides how often a user or
    the bench will meet the fault: flashing and debugging over USB happen
@@ -456,7 +567,7 @@ C. **Decide the fix.** If A and B hold, the PDB needs the shifter: a bodge
 
 ## Tools
 
-- `firmware/bringup` (uncommitted changes): pinned to pioarduino 55.03.313,
+- `firmware/bringup`: pinned to pioarduino 55.03.313,
   because `driver/i2s_std.h` needs Arduino 3.x. At boot it dumps U2's
   registers at 0x52 and 0x70 and configures the IMU with retries and INT1
   open-drain active-low, so IRQ shows U2's INT. Each report line has an
@@ -467,10 +578,41 @@ C. **Decide the fix.** If A and B hold, the PDB needs the shifter: a bodge
   serial port run extras: `d` dumps all 256 registers of 0x52 and 0x70,
   timing each read into the gap between a stuck U2's SDA pulses; `1`–`4`
   abuse the bus (see theory 10); `q` releases the bus for 8 s and counts
-  SDA falls per second. None of them writes to a device.
+  SDA falls per second. None of these writes to a device.
+
+  For bring-up step 2: `p` prints U2's status, the negotiated and the
+  measured voltage and current, and the source's PDOs; `r<n>` (for example
+  `r2`) asks the source for fixed PDO n. That is the probe's only write to
+  U2. It refuses PPS/AVS and anything above 28 V (`src/pd.h`, checked on the
+  host by `test/test_pd.cpp`; the command is in the file's first lines).
+  Each report line carries U2's measured voltage and current and the
+  requested voltage, then the 5 V rail's voltage and current from the
+  INA226 and both TMP102 temperatures (0x48 first). With the buck off the
+  rail reads 0.00 V, 0.00 A; the TMP102s read 26.2 and 26.3 °C on cc:bc at
+  20 V, on a board whose IMU says 20.5 °C and whose U2 says 28 °C.
+
+  For bring-up step 3: `e` turns the 5 V buck on (GPIO45) for 30 s and has
+  to be repeated to keep it on, so a lost console turns the rail off; `o`
+  turns it off. `e` is refused unless the contract is 9 V or more, and
+  every report turns the rail off if the contract drops, the INA226 reads
+  more than 1 A (the limit for a first power-up without a load, a constant
+  in `main.cpp`), a TMP102 reads more than 70 °C, or one of them cannot be
+  read. A request (`r<n>`) for less than 9 V turns the rail off first. For
+  what was exercised see "5 V rail without a load".
+
+  With a git-ignored `src/wifi_secret.h` (`#define WIFI_SSID`, `WIFI_PASS`
+  and `OTA_PASS`, each a string) the probe joins the Wi-Fi, prints its MAC,
+  address and signal strength in every report line, mirrors its output to
+  one TCP client on port 23 and takes the same commands from it, without a
+  login. It also accepts password-protected OTA updates (`pio run -t upload
+  --upload-port <address>` with `PLATFORMIO_UPLOAD_FLAGS=--auth=<OTA_PASS>`).
+  Without the file it builds without Wi-Fi.
 - `firmware/bringup/host/` (Python 3, pyserial; Pillow for screenshots):
   - `station.py`: logs every board that appears on any `/dev/ttyACM*`, keyed
     by MAC (the USB serial number), into `boards.log`.
+  - `net.py`: the probe's Wi-Fi console from the PC (`net.py <address>
+    <seconds> [command]`); the PC has no `nc`. Used for the contracts of
+    2026-12-17. An OTA update of cd:10 worked the same evening.
   - `scope.py`: UNI-T UPO1104 access with workarounds for its USBTMC quirks
     (documented in the file), among them the trigger source command
     (`:TRIGger:SOURce CHANnel<n>`, so the scope can trigger on any channel).
