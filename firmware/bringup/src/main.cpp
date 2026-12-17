@@ -7,6 +7,50 @@
 #include <driver/gpio.h>
 #include <esp_system.h>
 #include <math.h>
+#include <WiFi.h>
+#include <ArduinoOTA.h>
+#include "pd.h"
+// Git-ignored. Three lines: #define WIFI_SSID "...", WIFI_PASS "...", OTA_PASS "...".
+// Without the file the probe builds without Wi-Fi.
+#if __has_include("wifi_secret.h")
+#include "wifi_secret.h"
+#endif
+
+// Everything the probe prints goes to USB and to the one TCP client on port
+// 23, and commands come from either: on a PD charger the USB-C port carries
+// no data. The TCP side has no login. It can read the board and ask the
+// source for a fixed voltage of at most PD_MAX_MV, nothing else.
+static WiFiServer server(23);
+static struct Console : Stream {
+  WiFiClient net;
+  Stream &in() { return net.connected() && net.available() ? (Stream &)net : (Stream &)Serial; }
+  int available() override { return in().available(); }
+  int read() override { return in().read(); }
+  int peek() override { return in().peek(); }
+  size_t write(uint8_t c) override { return write(&c, 1); }
+  size_t write(const uint8_t *b, size_t n) override {
+    Serial.write(b, n);
+    if (net.connected()) net.write(b, n);
+    return n;
+  }
+} con;
+
+// Call often. Starts the TCP console and OTA once Wi-Fi is up; a new client
+// replaces the old one.
+static void net_poll() {
+#ifdef WIFI_SSID
+  static bool up;
+  if (!up && WiFi.status() == WL_CONNECTED) {
+    server.begin();
+    ArduinoOTA.setPassword(OTA_PASS);
+    ArduinoOTA.begin();
+    up = true;
+  }
+  if (!up) return;
+  ArduinoOTA.handle();
+  if (server.hasClient()) con.net = server.accept();
+#endif
+}
 
 static const uint8_t EXPECTED[] = {0x41, 0x48, 0x49, 0x52, 0x6A};  // INA226, TMP102 x2, AP33772S, IMU
 static const uint8_t IMU = 0x6A;
@@ -122,10 +166,10 @@ static void idle_bus_report() {
       prev[i] = lv[i];
     }
   }
-  Serial.printf(" | idle SDA low %.1f%% %lu pulses", 100.0 * low[0] / samples, pulses[0]);
-  if (pulses[0] > 1) Serial.printf(" every %lu us", (last_fall - first_fall) / (pulses[0] - 1));
-  Serial.printf(", SCL low %.1f%% %lu pulses", 100.0 * low[1] / samples, pulses[1]);
-  Serial.printf(", IRQ low %.1f%% %lu pulses (%.2f us/sample) | edges:%s", 100.0 * low[2] / samples, pulses[2],
+  con.printf(" | idle SDA low %.1f%% %lu pulses", 100.0 * low[0] / samples, pulses[0]);
+  if (pulses[0] > 1) con.printf(" every %lu us", (last_fall - first_fall) / (pulses[0] - 1));
+  con.printf(", SCL low %.1f%% %lu pulses", 100.0 * low[1] / samples, pulses[1]);
+  con.printf(", IRQ low %.1f%% %lu pulses (%.2f us/sample) | edges:%s", 100.0 * low[2] / samples, pulses[2],
                 (double)window_us / samples, edges);
 }
 
@@ -137,7 +181,7 @@ static void imu_soak() {
     if (e) err_count[e]++;
     else if (++known_reads, memcmp(k, IMU_KNOWN, 4)) {
       known_bad++;
-      Serial.printf("  bad readback: %02X %02X %02X %02X\n", k[0], k[1], k[2], k[3]);
+      con.printf("  bad readback: %02X %02X %02X %02X\n", k[0], k[1], k[2], k[3]);
     }
     e = rd(IMU, 0x20, b, 14);
     if (e) {
@@ -151,7 +195,7 @@ static void imu_soak() {
     ax = s16(8) * 0.061e-3; ay = s16(10) * 0.061e-3; az = s16(12) * 0.061e-3;
     delay(10);
   }
-  Serial.printf(" | imu acc %+.3f %+.3f %+.3f g gyro %+.2f %+.2f %+.2f dps %.1f C", ax, ay, az, gx, gy, gz, t);
+  con.printf(" | imu acc %+.3f %+.3f %+.3f g gyro %+.2f %+.2f %+.2f dps %.1f C", ax, ay, az, gx, gy, gz, t);
 }
 
 // Raw bytes of registers 0x00-0x1F, one single-byte read each ("--" = error).
@@ -168,6 +212,154 @@ static void reg_dump(Print &out, uint8_t addr) {
   out.println();
 }
 
+static const uint8_t PD = 0x52;
+static void rail_off(const char *why);
+
+// One AP33772S register of 1 or 2 bytes (little-endian), -1 on a bus error.
+static long pd_reg(uint8_t reg, int n) {
+  uint8_t b[2] = {};
+  return rd(PD, reg, b, n) ? -1 : b[0] | b[1] << 8;
+}
+
+// The voltage last negotiated (VREQ, 50 mV per step), negative on a bus error.
+static long pd_contract_mv() { return pd_reg(0x14, 2) * 50; }
+
+// The 13 source PDO words, SRCPDO 0x20.
+static bool pd_pdos(uint16_t w[13]) {
+  uint8_t raw[26];
+  if (rd(PD, 0x20, raw, sizeof raw)) return false;
+  for (int i = 0; i < 13; i++) w[i] = raw[2 * i] | raw[2 * i + 1] << 8;
+  return true;
+}
+
+// 'p': what the AP33772S knows about the source. Reading STATUS clears it.
+// PD_MSGRLT is printed raw: the datasheet does not document its values.
+static void pd_report() {
+  uint16_t w[13];
+  long status = pd_reg(0x01, 1);
+  if (status < 0 || !pd_pdos(w)) {
+    con.println("pd: 0x52 does not answer");
+    return;
+  }
+  con.printf("pd: STATUS %02lX OPMODE %02lX PDCONFIG %02lX PD_MSGRLT %02lX | VREQ %ld mV IREQ %ld mA"
+             " | VOLTAGE %ld mV CURRENT %ld mA TEMP %ld C\n",
+             status, pd_reg(0x03, 1), pd_reg(0x05, 1), pd_reg(0x33, 1), pd_contract_mv(), pd_reg(0x15, 2) * 10,
+             pd_reg(0x11, 2) * 80, pd_reg(0x12, 1) * 24, pd_reg(0x13, 1));
+  for (int i = 1; i <= 13; i++) {
+    Pdo p = pdo_decode(i, w[i - 1]);
+    if (w[i - 1])
+      con.printf("  PDO%d %04X: %s %lu mV, %lu mA%s\n", i, w[i - 1],
+                 !p.apdo ? "fixed" : i >= 8 ? "AVS up to" : "PPS up to", (unsigned long)p.mv, (unsigned long)p.ma,
+                 p.detected ? "" : " (not detected)");
+  }
+}
+
+// 'r<n>': ask the source for fixed PDO n at that PDO's full current, for
+// example r2. The AP33772S negotiates on its own; the reports that follow
+// show the requested and the measured voltage. Nothing above PD_MAX_MV is
+// requested: a 240 W source also offers 36 and 48 V.
+static void pd_request(int index) {
+  uint16_t w[13];
+  if (index < 1 || index > 13 || !pd_pdos(w)) {
+    con.printf("request: cannot read PDO%d\n", index);
+    return;
+  }
+  Pdo p = pdo_decode(index, w[index - 1]);
+  if (!pd_requestable(p)) {
+    con.printf("request: PDO%d refused (%04X: not offered, not fixed, or above %d mV)\n", index, w[index - 1],
+               (int)PD_MAX_MV);
+    return;
+  }
+  if (p.mv < RAIL_MIN_CONTRACT_MV) rail_off("request below 9 V");  // before VIN falls, not after
+  uint16_t msg = pd_request_fixed(index, p.current_code);
+  Wire.beginTransmission(PD);
+  Wire.write(0x31);
+  Wire.write(msg & 0xFF);
+  Wire.write(msg >> 8);
+  int e = Wire.endTransmission();
+  delay(500);
+  con.printf("request: PDO%d %lu mV, PD_REQMSG %04X, write %s, PD_MSGRLT %02lX\n", index, (unsigned long)p.mv, msg,
+             e ? "FAILED" : "ok", pd_reg(0x33, 1));
+}
+
+// Live values for the report line: measured VOUT voltage and current, and
+// the voltage last negotiated.
+static void pd_line() {
+  long v = pd_reg(0x11, 2), i = pd_reg(0x12, 1), req = pd_reg(0x14, 2);
+  if (v < 0 || i < 0 || req < 0) con.print(" | pd --");
+  else con.printf(" | pd %ld mV %ld mA, requested %ld mV", v * 80, i * 24, req * 50);
+}
+
+// The 5 V LED rail. Its buck is off unless GPIO45 is driven high (10k
+// pull-down). 'e' turns it on for RAIL_HOLD_MS and has to be repeated to
+// keep it on, so a lost console or a crashed host turns it off; 'o' turns
+// it off. Every report checks rail_ok() and the INA226 and TMP102 reads,
+// and turns the rail off if one of them fails. The limits are for a first
+// power-up without a load: raise RAIL_MAX_A for the matrix.
+static const int BUCK_EN = 45;
+static const uint32_t RAIL_HOLD_MS = 30000;
+static const double RAIL_MAX_A = 1.0, RAIL_MAX_C = 70.0;
+static uint32_t rail_until;  // millis() at which the rail goes off
+static bool rail_on;
+
+// Rail voltage and current from the INA226 (bus voltage 1.25 mV per step, the
+// 1 mOhm shunt 2.5 uV = 2.5 mA per step) and the two TMP102s (0x48 next to
+// the buck's MOSFETs, 0x49 away from it, 1/256 C per step). All big-endian.
+static bool rail_read(double &volts, double &amps, double tmp[2]) {
+  int16_t v[4];
+  const uint8_t src[4][2] = {{0x41, 0x02}, {0x41, 0x01}, {0x48, 0x00}, {0x49, 0x00}};
+  for (int i = 0; i < 4; i++) {
+    uint8_t b[2];
+    if (rd(src[i][0], src[i][1], b, 2)) return false;
+    v[i] = (int16_t)(b[0] << 8 | b[1]);
+  }
+  volts = v[0] * 1.25e-3;
+  amps = v[1] * 2.5e-3;
+  tmp[0] = v[2] / 256.0;
+  tmp[1] = v[3] / 256.0;
+  return true;
+}
+
+static void rail_off(const char *why) {
+  digitalWrite(BUCK_EN, LOW);
+  pinMode(BUCK_EN, INPUT);
+  if (rail_on) con.printf("\nrail OFF: %s\n", why);
+  rail_on = false;
+}
+
+// 'e'. Refuses unless rail_ok() holds with the rail still off.
+static void rail_enable() {
+  double volts, amps, tmp[2];
+  long contract = pd_contract_mv();
+  if (!rail_read(volts, amps, tmp) || !rail_ok(contract, amps, max(tmp[0], tmp[1]), RAIL_MAX_A, RAIL_MAX_C)) {
+    con.printf("rail: not enabled (contract %ld mV, needs %ld or more; sensors must read and be in range)\n", contract,
+               RAIL_MIN_CONTRACT_MV);
+    return;
+  }
+  rail_until = millis() + RAIL_HOLD_MS;
+  if (rail_on) return;  // only the hold time was extended
+  pinMode(BUCK_EN, OUTPUT);
+  digitalWrite(BUCK_EN, HIGH);
+  rail_on = true;
+  delay(100);  // soft start is 6.3 ms
+  rail_read(volts, amps, tmp);
+  con.printf("rail ON at a %ld mV contract: %.2f V %.2f A after 100 ms\n", contract, volts, amps);
+}
+
+// The rail's part of the report line, and its watchdog.
+static void rail_line() {
+  double volts, amps, tmp[2];
+  if (!rail_read(volts, amps, tmp)) {
+    rail_off("INA226 or TMP102 read failed");
+    con.print(" | rail --");
+    return;
+  }
+  if (rail_on && !rail_ok(pd_contract_mv(), amps, max(tmp[0], tmp[1]), RAIL_MAX_A, RAIL_MAX_C))
+    rail_off("contract below 9 V, current or temperature over the limit");
+  if (rail_on && (int32_t)(rail_until - millis()) <= 0) rail_off("hold time over");
+  con.printf(" | rail %s %.2f V %.2f A, tmp102 %.1f %.1f C", rail_on ? "ON" : "off", volts, amps, tmp[0], tmp[1]);
+}
+
 // A stuck AP33772S holds SDA low for 3.3 ms of every 6.4 ms. Waiting for the
 // line to come back up puts the next transfer into the free part. On a quiet
 // bus this just times out.
@@ -181,9 +373,9 @@ static void wait_sda_window() {
 // serial port). Read-only. Each register is read twice, in two SDA windows,
 // and printed only if both reads agree ("??" if not, "--" if there is no ACK).
 static void full_dump(uint8_t addr) {
-  Serial.printf("dump 0x%02X:\n", addr);
+  con.printf("dump 0x%02X:\n", addr);
   for (int r = 0; r < 256; r++) {
-    if (r % 16 == 0) Serial.printf("  %02X:", r);
+    if (r % 16 == 0) con.printf("  %02X:", r);
     uint8_t a = 0, b = 0;
     int ea = 1, eb = 1;
     for (int tries = 0; tries < 4 && (ea || eb || a != b); tries++) {
@@ -192,10 +384,10 @@ static void full_dump(uint8_t addr) {
       wait_sda_window();
       eb = rd(addr, r, &b, 1);
     }
-    if (ea || eb) Serial.print(" --");
-    else if (a != b) Serial.print(" ??");
-    else Serial.printf(" %02X", a);
-    if (r % 16 == 15) Serial.println();
+    if (ea || eb) con.print(" --");
+    else if (a != b) con.print(" ??");
+    else con.printf(" %02X", a);
+    if (r % 16 == 15) con.println();
   }
 }
 
@@ -230,7 +422,7 @@ static void bus_experiment(char c) {
     low(SDA_PIN);
     rel(SCL_PIN);
     rel(SDA_PIN);
-    Serial.printf("  address %s\n", ack ? "ACKed" : "not ACKed");
+    con.printf("  address %s\n", ack ? "ACKed" : "not ACKed");
   }
   for (int sec = 0; c == 'q' && sec < 8; sec++) {
     int falls = 0, prev = 1;
@@ -239,9 +431,9 @@ static void bus_experiment(char c) {
       falls += prev && !v;
       prev = v;
     }
-    Serial.printf("  quiet second %d: SDA falls %d\n", sec, falls);
+    con.printf("  quiet second %d: SDA falls %d\n", sec, falls);
   }
-  Serial.printf("experiment %c done\n", c);
+  con.printf("experiment %c done\n", c);
   Wire.begin(1, 2, 400000);
 }
 
@@ -256,7 +448,7 @@ static void mic_init() {
   esp_err_t e = i2s_new_channel(&cc, nullptr, &mic);
   if (e == ESP_OK) e = i2s_channel_init_std_mode(mic, &sc);
   if (e == ESP_OK) e = i2s_channel_enable(mic);
-  Serial.printf("i2s init: %s\n", esp_err_to_name(e));
+  con.printf("i2s init: %s\n", esp_err_to_name(e));
 }
 
 // The ICS-43434 has LR tied to GND, so it talks in the left slot (WS low, even
@@ -278,7 +470,7 @@ static void mic_report() {
     var += d * d;
   }
   double rms = sqrt(var / n);
-  Serial.printf(" | mic L %.1f dBFS, R |max| %ld", rms > 0 ? 20 * log10(rms / 8388608.0) : -999.0, (long)right_max);
+  con.printf(" | mic L %.1f dBFS, R |max| %ld", rms > 0 ? 20 * log10(rms / 8388608.0) : -999.0, (long)right_max);
 }
 
 void setup() {
@@ -299,10 +491,13 @@ void setup() {
   reg_dump(boot, 0x52);
   reg_dump(boot, 0x70);
   imu_config(boot);
+#ifdef WIFI_SSID
+  WiFi.begin(WIFI_SSID, WIFI_PASS);
+#endif
   delay(2500);
-  Serial.printf("\n=== PDB bring-up, PSRAM %u bytes, reset reason %d ===\n", (unsigned)ESP.getPsramSize(),
+  con.printf("\n=== PDB bring-up, PSRAM %u bytes, reset reason %d ===\n", (unsigned)ESP.getPsramSize(),
                 (int)esp_reset_reason());
-  Serial.print(boot);
+  con.print(boot);
   mic_init();
   int32_t junk[1024];
   size_t got;
@@ -310,19 +505,32 @@ void setup() {
 }
 
 void loop() {
-  int cmd = Serial.read();
+  net_poll();
+  int cmd = con.read();
   if (cmd == 'd') {
     full_dump(0x52);
     full_dump(0x70);
+  } else if (cmd == 'p') {
+    pd_report();
+  } else if (cmd == 'r') {
+    pd_request(con.parseInt());
+  } else if (cmd == 'e') {
+    rail_enable();
+  } else if (cmd == 'o') {
+    rail_off("command");
   } else if (cmd > 0 && strchr("1234q", cmd)) {
     bus_experiment(cmd);
   }
-  Serial.printf("t=%6lums", millis());
-  scan(Serial);
+  con.printf("t=%6lums", millis());
+  scan(con);
   idle_bus_report();
   imu_soak();
   mic_report();
-  Serial.printf(" | errs nack-addr %lu nack-data %lu other %lu timeout %lu short %lu"
+  pd_line();
+  rail_line();
+  if (WiFi.status() == WL_CONNECTED)
+    con.printf(" | wifi %s %s %d dBm", WiFi.macAddress().c_str(), WiFi.localIP().toString().c_str(), WiFi.RSSI());
+  con.printf(" | errs nack-addr %lu nack-data %lu other %lu timeout %lu short %lu"
                 ", imu frames %lu, known-register readback %lu/%lu bad\n",
                 err_count[2], err_count[3], err_count[4], err_count[5], err_count[6], imu_frames, known_bad,
                 known_reads);

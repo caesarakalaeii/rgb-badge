@@ -70,3 +70,6 @@ cad/pdb/fab/*.zip
 
 # Scope captures and board logs from the bring-up host tools
 firmware/bringup/host/captures/
+
+# Wi-Fi credentials of the bring-up probe
+firmware/bringup/src/wifi_secret.h
