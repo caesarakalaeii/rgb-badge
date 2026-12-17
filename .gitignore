@@ -67,3 +67,6 @@ result-*
 cad/fab/*.zip
 !cad/pdb/fab/*.csv
 cad/pdb/fab/*.zip
+
+# Scope captures and board logs from the bring-up host tools
+firmware/bringup/host/captures/
