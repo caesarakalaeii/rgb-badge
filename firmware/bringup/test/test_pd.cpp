@@ -1,10 +1,11 @@
-// Host check of src/pd.h and src/led.h:
+// Host check of src/pd.h, src/led.h and src/spectrum.h:
 //   g++ -std=c++17 -Isrc -o /tmp/test_pd test/test_pd.cpp && /tmp/test_pd
 #include <cassert>
 #include <cmath>
 #include <cstdio>
 #include "led.h"
 #include "pd.h"
+#include "spectrum.h"
 
 int main() {
   // Fixed 5 V, 3 A in an SPR slot: detect, fixed, current code 8, 50 x 100 mV.
@@ -97,5 +98,28 @@ int main() {
   assert(fabs(lanes_amps(some) - lane_amps(16) - lane_amps(64)) < 1e-9);
   assert(lanes_amps(none) == 0);
 
-  puts("pd.h and led.h ok");
+  // The microphone's spectrum: 1024 samples at 16 kHz, Hann-windowed, as
+  // mean-square per bin, so that a tone's power lands in its octave band
+  // whatever its level. A 1 kHz sine of amplitude 0.5 has a mean-square of
+  // 0.125; the bands are centred on 31 Hz ... 8 kHz.
+  static float x[SPEC_N], acc[SPEC_N / 2 + 1];
+  double band[SPEC_BANDS];
+  for (int windows = 1; windows <= 2; windows++) {  // the same tone twice: the average stays
+    for (int i = 0; i < SPEC_N; i++) x[i] = 0.5f * sinf(2 * M_PI * 1000 * i / SPEC_HZ);
+    spectrum_add(x, acc);
+    spectrum_bands(acc, windows, band);
+    assert(fabs(band[5] - 0.125) < 0.002);  // 1 kHz
+    for (int b = 0; b < SPEC_BANDS; b++) assert(b == 5 || band[b] < 1e-5);
+    assert(fabs(spectrum_peak_hz(acc) - 1000) < SPEC_HZ / SPEC_N);
+  }
+  // 125 Hz is the centre of the third band (88 to 177 Hz). A window of
+  // 64 ms smears a tone over about 60 Hz, so one nearer a band's edge
+  // would show in the neighbour as well.
+  for (int i = 0; i < SPEC_N; i++) x[i] = 0.1f * sinf(2 * M_PI * 125 * i / SPEC_HZ);
+  for (float &a : acc) a = 0;
+  spectrum_add(x, acc);
+  spectrum_bands(acc, 1, band);
+  assert(fabs(band[2] - 0.005) < 0.0002 && band[1] < 1e-4 && band[3] < 1e-4);
+
+  puts("pd.h, led.h and spectrum.h ok");
 }

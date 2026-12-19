@@ -14,6 +14,7 @@
 #include <esp_lcd_panel_io.h>
 #include "led.h"
 #include "pd.h"
+#include "spectrum.h"
 // Git-ignored. Three lines: #define WIFI_SSID "...", WIFI_PASS "...", OTA_PASS "...".
 // Without the file the probe builds without Wi-Fi.
 #if __has_include("wifi_secret.h")
@@ -481,26 +482,53 @@ static void mic_init() {
   con.printf("i2s init: %s\n", esp_err_to_name(e));
 }
 
+static int32_t mic_buf[2 * SPEC_N];  // 64 ms of interleaved stereo at 16 kHz
+
 // The ICS-43434 has LR tied to GND, so it talks in the left slot (WS low, even
 // samples). The right slot must read exactly 0: MIC_SD has a 100k pull-down.
 static void mic_report() {
-  static int32_t buf[2048];  // 64 ms of interleaved stereo at 16 kHz
   size_t got = 0;
-  i2s_channel_read(mic, buf, sizeof buf, &got, portMAX_DELAY);
+  i2s_channel_read(mic, mic_buf, sizeof mic_buf, &got, portMAX_DELAY);
   size_t n = got / 4 / 2;
   double mean = 0, var = 0;
   int32_t right_max = 0;
   for (size_t i = 0; i < n; i++) {
-    mean += buf[2 * i] >> 8;
-    right_max = max(right_max, abs(buf[2 * i + 1]));
+    mean += mic_buf[2 * i] >> 8;
+    right_max = max(right_max, abs(mic_buf[2 * i + 1]));
   }
   mean /= n;
   for (size_t i = 0; i < n; i++) {
-    double d = (buf[2 * i] >> 8) - mean;
+    double d = (mic_buf[2 * i] >> 8) - mean;
     var += d * d;
   }
   double rms = sqrt(var / n);
   con.printf(" | mic L %.1f dBFS, R |max| %ld", rms > 0 ? 20 * log10(rms / 8388608.0) : -999.0, (long)right_max);
+}
+
+// 's': the microphone's level in octave bands and its strongest frequency,
+// averaged over 16 windows of 64 ms. dBFS as in the report line, so a sine
+// of full scale reads -3.
+static void mic_spectrum() {
+  static float x[SPEC_N], acc[SPEC_N / 2 + 1];
+  const int windows = 16;
+  memset(acc, 0, sizeof acc);
+  for (int w = 0; w < windows; w++) {
+    size_t got = 0;
+    i2s_channel_read(mic, mic_buf, sizeof mic_buf, &got, portMAX_DELAY);
+    double mean = 0;
+    for (int i = 0; i < SPEC_N; i++) mean += mic_buf[2 * i] >> 8;
+    mean /= SPEC_N;
+    for (int i = 0; i < SPEC_N; i++) x[i] = ((mic_buf[2 * i] >> 8) - mean) / 8388608.0;
+    spectrum_add(x, acc);
+  }
+  double band[SPEC_BANDS], all = 0;
+  spectrum_bands(acc, windows, band);
+  con.print("spectrum, dBFS:");
+  for (int b = 0; b < SPEC_BANDS; b++) {
+    con.printf(" %s %.1f", SPEC_LABEL[b], 10 * log10(band[b] + 1e-20));
+    all += band[b];
+  }
+  con.printf(" | all %.1f, strongest at %.0f Hz\n", 10 * log10(all + 1e-20), spectrum_peak_hz(acc));
 }
 
 // DATA1..DATA8 to the matrix connector. Each one feeds a 74AHCT1G125 input
@@ -690,6 +718,8 @@ void loop() {
     rail_set_limit(con.parseInt());
   } else if (cmd == 'e') {
     rail_enable();
+  } else if (cmd == 's') {
+    mic_spectrum();
   } else if (cmd == 'w') {
     leds_white(con.parseInt());
   } else if (cmd == 'l') {
