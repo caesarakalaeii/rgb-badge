@@ -9,6 +9,7 @@
 #include <math.h>
 #include <WiFi.h>
 #include <ArduinoOTA.h>
+#include "led.h"
 #include "pd.h"
 // Git-ignored. Three lines: #define WIFI_SSID "...", WIFI_PASS "...", OTA_PASS "...".
 // Without the file the probe builds without Wi-Fi.
@@ -308,6 +309,7 @@ static const double RAIL_MAX_C = 70.0;
 static double rail_max_a = 1.0;
 static uint32_t rail_until;  // millis() at which the rail goes off
 static bool rail_on;
+static int lane_level;  // what lane 1 of the matrix shows, 0 = dark (see lane_white())
 
 // The current limit in force: the one asked for, but no more than the
 // contract can feed at this moment.
@@ -346,6 +348,7 @@ static void rail_off(const char *why) {
   pinMode(BUCK_EN, INPUT);
   if (rail_on) con.printf("\nrail OFF: %s\n", why);
   rail_on = false;
+  lane_level = 0;  // unpowered LEDs forget
 }
 
 // 'e'. Refuses unless rail_ok() holds with the rail still off.
@@ -499,8 +502,67 @@ static void mic_report() {
 
 // DATA1..DATA8 to the matrix connector. Each one feeds a 74AHCT1G125 input
 // that has no pull-down, so a floating line can make LEDs show garbage. The
-// probe sends no LED data: the lines are held low and the matrix stays dark.
+// lines are held low; only DATA1 carries data, and only on 'w' and 'k'.
 static const uint8_t LED_DATA[] = {4, 5, 6, 7, 15, 16, 17, 18};
+
+// Bring-up step 4, first part: lane 1 (DATA1, the top eight rows) shows
+// white at a level, or a short bar runs down it. The LEDs keep what they
+// were sent, so a frame goes out once. Only with the rail on: a data line
+// driven high into the unpowered matrix would feed its buffer through the
+// input.
+static rmt_data_t lane_sym[LANE_LEDS * 24];
+
+// LEDs outside first..first+count keep what the buffer holds for them.
+static void lane_fill(int first, int count, uint8_t level) {
+  uint32_t s[24];
+  ws_led(s, level, level, level);
+  for (int i = first; i < first + count; i++)
+    for (int j = 0; j < 24; j++) lane_sym[i * 24 + j].val = s[j];
+}
+
+static void lane_send() {
+  if (!rmtWrite(LED_DATA[0], lane_sym, LANE_LEDS * 24, 100)) con.println("lane: RMT write FAILED");  // 9.6 ms of data
+  delayMicroseconds(300);  // the LEDs latch after more than 200 us of low
+}
+
+// 'w<n>': the whole lane white at level n of 255, for example w16; w0 is
+// dark. Refused if the current now, less what the lane takes at its present
+// level, plus what it is expected to take at the new one, is over the limit
+// in force. rail_line() still checks what really flows.
+static void lane_white(long level) {
+  double volts, amps, tmp[2];
+  if (!rail_on || level < 0 || level > 255 || !rail_read(volts, amps, tmp)) {
+    con.println("lane: refused, needs the rail on and a level of 0 to 255, for example w16");
+    return;
+  }
+  double expected = amps - lane_amps(lane_level) + lane_amps(level), limit = rail_limit_a(pd_contract_mv());
+  if (expected > limit) {
+    con.printf("lane: refused, level %ld is expected to take %.2f A of %.1f A\n", level, expected, limit);
+    return;
+  }
+  lane_fill(0, LANE_LEDS, level);
+  lane_send();
+  lane_level = level;
+  con.printf("lane: white at level %ld, expected %.2f A of %.1f A\n", level, expected, limit);
+}
+
+// 'k': a bar of four LEDs runs down the lane, from the first LED to the
+// last, in under two seconds, and leaves the lane dark. A break in the chain
+// or a bad data edge shows as a bar that stops, jumps or changes colour.
+static void lane_chase() {
+  if (!rail_on) {
+    con.println("lane: refused, the rail is off");
+    return;
+  }
+  for (int at = 0; at <= LANE_LEDS; at += 4) {
+    lane_fill(0, LANE_LEDS, 0);
+    if (at < LANE_LEDS) lane_fill(at, 4, 32);
+    lane_send();
+    delay(10);
+  }
+  lane_level = 0;
+  con.println("lane: bar sent down the lane, now dark");
+}
 
 void setup() {
   // A restart from software (OTA, a crash) does not reset the GPIOs, so the
@@ -515,6 +577,9 @@ void setup() {
   Serial.begin(115200);
   // Boot report is buffered: the host only reopens the CDC port ~2 s after reset.
   StreamString boot;
+  // DATA1 goes to the RMT peripheral, which idles low like the other lines.
+  if (!rmtInit(LED_DATA[0], RMT_TX_MODE, RMT_MEM_NUM_BLOCKS_4, WS_TICK_HZ) || !rmtSetEOT(LED_DATA[0], 0))
+    boot.println("lane: RMT init FAILED");
   Wire.begin(1, 2, 400000);
   boot.print("boot scan:");
   scan(boot);
@@ -555,6 +620,10 @@ void loop() {
     rail_set_limit(con.parseInt());
   } else if (cmd == 'e') {
     rail_enable();
+  } else if (cmd == 'w') {
+    lane_white(con.parseInt());
+  } else if (cmd == 'k') {
+    lane_chase();
   } else if (cmd == 'o') {
     rail_off("command");
   } else if (cmd > 0 && strchr("1234q", cmd)) {
@@ -567,6 +636,7 @@ void loop() {
   mic_report();
   pd_line();
   rail_line();
+  con.printf(" | lane %d", lane_level);
   if (WiFi.status() == WL_CONNECTED)
     con.printf(" | wifi %s %s %d dBm", WiFi.macAddress().c_str(), WiFi.localIP().toString().c_str(), WiFi.RSSI());
   con.printf(" | errs nack-addr %lu nack-data %lu other %lu timeout %lu short %lu"

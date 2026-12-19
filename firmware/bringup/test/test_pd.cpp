@@ -1,8 +1,9 @@
-// Host check of src/pd.h:
+// Host check of src/pd.h and src/led.h:
 //   g++ -std=c++17 -Isrc -o /tmp/test_pd test/test_pd.cpp && /tmp/test_pd
 #include <cassert>
 #include <cmath>
 #include <cstdio>
+#include "led.h"
 #include "pd.h"
 
 int main() {
@@ -59,5 +60,24 @@ int main() {
   assert(rail_budget_a(20000, -10) == 0);  // IREQ not read
   assert(rail_budget_a(-50, -10) == 0);
 
-  puts("pd.h ok");
+  // WS2812B bits as RMT symbols at 40 MHz (25 ns per tick): high first, then
+  // low, 1.25 us in all. A zero is 250 ns high, a one 875 ns.
+  assert(ws_symbol(false) == (10u | 1u << 15 | 40u << 16));
+  assert(ws_symbol(true) == (35u | 1u << 15 | 15u << 16));
+
+  // One LED's 24 symbols: green, red, blue, each top bit first.
+  uint32_t s[24];
+  ws_led(s, 0x80, 0x01, 0xFF);  // red, green, blue
+  assert(s[0] == ws_symbol(false) && s[7] == ws_symbol(true));   // green 0x01
+  assert(s[8] == ws_symbol(true) && s[9] == ws_symbol(false));   // red 0x80
+  assert(s[16] == ws_symbol(true) && s[23] == ws_symbol(true));  // blue 0xFF
+
+  // What a lane of 320 LEDs is expected to draw on top of its idle current
+  // when all show white at a level: 5.85 mA per colour at full level, as
+  // measured, so level 64 adds 1.41 A and a full white lane 5.6 A.
+  assert(lane_amps(0) == 0);
+  assert(fabs(lane_amps(255) - 5.616) < 1e-9);
+  assert(fabs(lane_amps(64) - 1.4095) < 1e-3);
+
+  puts("pd.h and led.h ok");
 }
