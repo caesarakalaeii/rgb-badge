@@ -294,7 +294,10 @@ shell).
      drives GPIO45 only on the `e` command of step 3, so the LED rail stays
      off otherwise. Status: the AP33772S
      fails to start after a hot plug into a live 5 V port and starts cleanly
-     on a PD charger; see [`pdb-bringup-u2.md`](pdb-bringup-u2.md).
+     on a PD charger; see [`pdb-bringup-u2.md`](pdb-bringup-u2.md). The IMU
+     and the microphone answer and read sensibly (2026-12-19). The fan
+     raises the microphone's level by 34 dB, in every octave band (the
+     probe's `s` command prints them); what to do about that is open.
   2. PD contract at 9, 20 and 28 V. The probe lists the source's PDOs (`p`)
      and requests a fixed one (`r<n>`, never above 28 V). A charger's cable
      carries no USB data, so the probe also reports and takes commands over

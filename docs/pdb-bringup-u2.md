@@ -722,6 +722,56 @@ Limits: white only; at most 12 s per level and 24 s at level 32; nothing
 above 8.85 A (the contract's budget is 10.8 A, and 3 A at the input is
 the bank's limit); one board.
 
+### IMU and microphone (2026-12-19, 17:00 to 17:03)
+
+cc:8c in the assembled badge, lying still, 20 V contract, from the probe's
+report lines (one accelerometer and gyro sample and one 64 ms microphone
+window per report, 12 reports per condition):
+
+| Condition | Accelerometer | Gyro | Microphone, left slot |
+|---|---|---|---|
+| All off | −0.017, −0.009, −0.971 g; spread 2, 1, 11 mg | +1.32, −1.93, −0.16 dps; spread up to 0.18 | −71.5 dBFS (−78.2 to −62.6) |
+| Fan on, LEDs dark (1.92 A) | −0.016, −0.009, −0.980 g; spread 1 mg | +1.40, −1.97, −0.18 dps; spread 0.05 | **−37.6 dBFS** (−38.0 to −37.2) |
+| Fan on, all lanes at level 16 (4.67 A) | −0.016, −0.009, −0.979 g; spread 1, 3, 9 mg | +1.57, −2.18, −0.23 dps; spread up to 0.32 | −37.5 dBFS (−37.9 to −37.2) |
+
+- **IMU:** answers, reads 0.97 to 0.98 g on its z axis with the badge
+  lying flat, and does not notice the fan. The gyro's rest offset is
+  about +1.4, −2.0, −0.2 dps. All 9400 readbacks of its known registers
+  were right. Its temperature reads 26 °C where the TMP102s read 30 °C.
+- **Microphone:** answers on the left slot, and the right slot is exactly
+  0, as wired. **The fan raises its level by 34 dB**, from −71.5 to
+  −37.6 dBFS; by the part's sensitivity (−26 dBFS at 94 dB SPL) that is
+  about 82 dB SPL at the port, where a quiet room read 48. The port sits
+  in the fan's air stream. Lit LEDs add nothing to it.
+- Not done yet: moving the badge to see which axis is which, and sound
+  against the fan.
+
+**The fan's noise by octave** (17:06, the probe's new `s` command: 16
+windows of 64 ms, Hann, dBFS per octave band; two or three runs each,
+which agree within 1 dB except in the quiet room):
+
+| Band | 31 | 63 | 125 | 250 | 500 | 1k | 2k | 4k | 8k | All |
+|---|---|---|---|---|---|---|---|---|---|---|
+| All off | −85 | −86 | −85 | −84 | −85 | −90 | −91 | −87 | −85 | −76 |
+| Fan on, LEDs dark | −55 | −49 | −47 | −50 | −51 | −50 | −43 | −43 | −48 | −37.4 |
+| Fan on, lanes at level 16 | −57 | −50 | −46 | −50 | −51 | −50 | −43 | −43 | −48 | −37.3 |
+
+- **The fan's noise is broadband**, 30 to 48 dB above the quiet room in
+  every octave and strongest around 2 to 4 kHz, with its strongest single
+  line at 109 Hz. It is not rumble that a high-pass filter would remove.
+- By the part's sensitivity a band at −43 dBFS is about 77 dB SPL at the
+  port. Sound has to come close to that in a band to show there; the noise
+  is steady, so subtracting its known level per band is an option for the
+  firmware, and so is moving the port out of the air stream.
+- Lit LEDs change nothing in any band.
+- Whether this is sound, air blowing across the port, or the fan's motor
+  coupling in electrically is not separated.
+
+A first attempt at the two rail-on conditions recorded nothing of use: the
+board had restarted at 17:00:31 (uptime 12 s at 17:00:43, contract back at
+5 V, U2 healthy), so the rail stayed off, and the commands' replies were
+not looked at. The restart was the board being replugged by hand.
+
 ## Open theories and next steps
 
 **Current plan (2026-12-17, 21:15).** The level shifter of steps A to C is
@@ -873,6 +923,11 @@ C. **Decide the fix.** If A and B hold, the PDB needs the shifter: a bodge
   as they were, so the build of 2026-12-17 (e736ba7, still on cd:10 and
   cc:bc) would most likely leave a running rail on, unwatched, through an
   OTA update or a crash. That is read from the sources, not measured. `e` also refuses a contract reading above 28 V: a stuck U2 disturbs the bus, and a read of all ones would otherwise pass as a contract.
+
+  `s` prints the microphone's level in nine octave bands (31 Hz to 8 kHz)
+  and its strongest frequency, averaged over about a second
+  (`src/spectrum.h`, with its own small FFT, checked by
+  `test/test_pd.cpp`).
 
   For bring-up step 4, on cc:8c since 2026-12-19 16:40 (`src/led.h`, also
   checked by `test/test_pd.cpp`): all eight data lines are driven together
