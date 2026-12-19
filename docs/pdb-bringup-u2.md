@@ -126,7 +126,7 @@ about 4 V for more than 10 s after a healthy session (the switch isolates it).
 | cc:44 | PR #3 (other PC and cable): stuck. 2026-12-16 18:20–18:27: 5 healthy power-ups. 18:39, 20:15: stuck | unmodified |
 | cc:d8 | PR #3: stuck. 2026-12-16: stuck on about 20 plug-ins; healthy at 20:21, 21:20 (came up together with cd:10, whose +3V3 was jumpered to it) and 22:41 (after IPA cleaning). 2026-12-17: healthy when looked at 16 min after the 08:27 plug-in, stuck on the plug-ins at 09:41 and 09:43, still stuck at 12:45 after a reflash of its ESP. SCL pull-up resoldered at about 17:00; **healthy on all 10 plug-ins observed since** (17:06, 17:16, 17:26, 17:30, 17:32, 17:43, and 18:38, 18:42:00, 18:42:20, 18:42:33 with SCL shorted to ground; the last three were quick replugs, 3 to 8 s unplugged). With a FET on SCL from 20:34: stuck on 3 of 3 hot plugs into the hub, healthy on 4 of 4 into a PD charger | **reworked**, see below, plus a level-shifter FET on SCL (see "Supply ramp"). U2 is still off the bus on SDA |
 | cc:bc | PR #3: healthy. 19:08, 20:11: stuck. 2026-12-17 from 21:03: healthy on 5 of 5 plug-ins into a PD charger, stuck on 2 of 2 into the hub (21:08:00, 21:08:36). 21:27: healthy on the charger again, contracts up to 20 V | unmodified; on the power bank from 21:32; its 5 V buck ran without a load at 21:49–22:00; left at a 5 V contract with the rail off, and unplugged by hand at about 22:01 |
-| cc:8c | PR #3: healthy. 19:32: stuck. 2026-12-19 14:52: stuck on a hot plug into a PC port | unmodified; the matrix is connected to it since 2026-12-19, J2 only until 15:13 (J1 was forgotten); 192.168.178.83; on the power bank from 14:59, unplugged at 15:13 to connect J1, back on it from 15:14 with J1 and the fan |
+| cc:8c | PR #3: healthy. 19:32: stuck. 2026-12-19 14:52: stuck on a hot plug into a PC port | unmodified; the matrix is connected to it since 2026-12-19, J2 only until 15:13 (J1 was forgotten); 192.168.178.83; on the power bank from 14:59, unplugged at 15:13 to connect J1, back on it from 15:14 with J1 and the fan; assembled into the enclosure with 100 µF at the fan from 16:28 |
 | cd:10 | healthy on every plug-in in PR #3 and six on 2026-12-16. 2026-12-17: plugged in at 09:42, **stuck** when first read at 12:38, healthy at 12:42 after a reflash of its ESP, with no power cycle in between | unmodified; was the +3V3 donor via J6 pins 1/3 at 21:14–21:20, check the jumpers are off |
 
 All five run the `firmware/bringup` probe: cc:8c the build of 2026-12-19
@@ -578,7 +578,68 @@ level, dark before and after):
   both times, without stopping or changing colour, and the white was even
   at every level, with no dead or wrong-coloured LED.
 
-Limits: one lane, white only, levels up to 64 for 4 s each, one contract.
+**On the scope with the fan on the rail** (15:29 to 15:31, CH1 on the 5 V
+rail, AC, 20 MHz limit, 20 mV/div, each capture on the scope's own
+trigger):
+
+| Capture | Load | Window | 1st to 99th percentile | rms |
+|---|---|---|---|---|
+| 152941 | lane 1 at level 64, 3.3 A | 2.8 ms | 113 mV | 33.5 mV |
+| 152957 | the same | 70 ms | 100 mV | 30.1 mV |
+| 153014 | the same | 28 µs | 179 mV: one event, +102 then −76 mV, ringing at about 140 kHz and gone after 20 µs | |
+| 153107 | lane dark, 1.85 A | 2.8 ms | 114 mV | 34.5 mV |
+| 153123 | the same | 70 ms | 102 mV | 32.7 mV |
+
+- **The ripple is the same with the lane dark as with it lit, so it is the
+  fan's**, not the LEDs' and not the buck's: about 110 mV and 34 mV rms,
+  with peaks about every 0.56 ms in the 2.8 ms captures. Without the fan
+  the rail showed 10 mV under the idle matrix (see "5 V rail with the
+  matrix").
+- What the lit lane adds is below that and not measured. The buck's own
+  ripple at 3.3 A, and a load step, cannot be seen while the fan's spikes
+  trigger the scope before anything else. Taking the fan off the rail for
+  the capture is not an option with LEDs lit: without it the matrix passes
+  60 °C quickly. The captures 153107 and 153123 are the "before" for the
+  capacitor below.
+- Forced captures failed here, because the scope triggers on the fan's
+  spikes at once and never waits armed; `capture.py` without `--force`
+  records them.
+
+**With 100 µF across the fan's supply wires** (16:28 to 16:33, the badge
+now assembled in its enclosure; same scope settings; cc:8c started healthy
+on the bank again):
+
+| Capture | Load | Window | 1st to 99th percentile | rms |
+|---|---|---|---|---|
+| 162912 | lane dark, fan running, 1.9 A | 2.8 ms | 6 mV | 1.5 mV |
+| 162942 | the same | 70 ms | 9 mV | 1.5 mV |
+| 163132 | lane 1 at level 64, 3.3 A | 28 µs | 6 mV | 1.3 mV |
+| 163159 | the same | 2.8 ms | 8 mV | 1.7 mV |
+| 163227 | the same | 70 ms | 9 mV | 1.7 mV |
+
+- **The fan's ripple is gone**: from 114 mV to 6 to 9 mV, which is the
+  floor of this setup. The scope no longer triggers by itself; these are
+  forced captures. A DC reading confirmed the probe was still on the rail
+  (4.99 V on, 0.72 V and falling after switch-off).
+- The peaks every 0.56 ms were therefore the fan's spikes repeating, not a
+  slow ripple of their own, as first read.
+- The assembly changed in the same step as the capacitor, so the probe's
+  position and its pickup may have changed too. The capacitor is the
+  likely cause, not the proven one.
+- **Under 3.3 A the rail stays within 9 mV.** The buck's ripple at this
+  load is at or below the floor.
+- **Load step of 1.4 A** (lane from level 64 to dark and back, all 320 LEDs
+  at once): no excursion beyond 15 mV. The capture triggered at +15 mV on
+  the release (163259) shows no transient shape in 2.8 ms, 13 mV overall;
+  the step up did not trigger at −15 mV at all.
+- The TMP102s read 28.4 and 28.1 °C at the end.
+- Assembled, the board reported Wi-Fi at −62 dBm, against −48 to −58 dBm
+  on the open bench.
+
+Limits: one lane, white only, levels up to 64, held for 4 s in the
+calibration and for up to about 100 s during the captures, one contract.
+The probe was on its ground lead, so the 140 kHz ringing may be partly its
+own.
 
 ## Open theories and next steps
 
@@ -762,7 +823,9 @@ C. **Decide the fix.** If A and B hold, the PDB needs the shifter: a bodge
     `--selftest` checks the read path against the scope.
   - `capture.py`: records each plug-in trigger as JSON, 700 points per
     channel at the timebase set on the scope. `--force` triggers at once,
-    as a check without a plug-in; `--once` stops after one capture. It retries a read that comes back empty
+    as a check without a plug-in; `--once` stops after one capture. It
+    starts the scope (`:RUN`) before arming, since a scope left in STOP did
+    not arm on 2026-12-19. It retries a read that comes back empty
     and survives a lost capture; before 2026-12-17 17:25 one such reply
     ended it, which cost five plug-ins.
   - `verdict.py`: classifies the captures as stuck or healthy

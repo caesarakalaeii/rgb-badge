@@ -317,6 +317,8 @@ shell).
   4. One lane, then all 8 at 60 FPS. The probe drives lane 1 through the RMT
      peripheral: `k` runs a bar down it, `w<n>` shows it white at a level.
      Status: on 2026-12-19 lane 1 took data and loaded the rail to 3.3 A
-     at 4.98 V; the bar ran cleanly and the white was even.
+     at 4.98 V; the bar ran cleanly and the white was even. With the fan
+     running (100 µF at its connector) the rail stays within 9 mV at that
+     load, and a 1.4 A step moves it by less than 15 mV.
   5. Calibrate the power model against the INA226.
   6. A thermal soak to set the sustained cap.
