@@ -97,7 +97,9 @@ straight-through cable. Matrix pin *n* carries DATA(9−*n*):
 | 9 V × 3 A | 27 W | ~24 W | ~4.8 A |
 | 5 V only | — | — | LEDs off |
 
-The full white array would draw 38 A, so the firmware always caps brightness.
+The full white array would draw 45 A (5.85 mA per colour, measured on one
+lane on 2026-12-19; the design assumed 5 mA and 38 A), so the firmware
+always caps brightness.
 It caps to the negotiated contract, the INA226 reading and the temperature,
 whichever is lowest.
 
@@ -312,6 +314,9 @@ shell).
      per second) and by under 10 mV from 9 V. On 2026-12-19 it fed the
      idle matrix on a second board: 1.45 A at 5.0 V, ripple about 10 mV,
      +2.8 K next to the buck after 2 minutes. More load needs step 4.
-  4. One lane, then all 8 at 60 FPS.
+  4. One lane, then all 8 at 60 FPS. The probe drives lane 1 through the RMT
+     peripheral: `k` runs a bar down it, `w<n>` shows it white at a level.
+     Status: on 2026-12-19 lane 1 took data and loaded the rail to 3.3 A
+     at 4.98 V; the bar ran cleanly and the white was even.
   5. Calibrate the power model against the INA226.
   6. A thermal soak to set the sustained cap.

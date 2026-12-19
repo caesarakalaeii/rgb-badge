@@ -111,8 +111,8 @@ python3 cad/export_fab.py cad/pdb/fab cad/pdb/pdb.kicad_pcb   # Gerbers, BOM, CP
 **Electrical Characteristics:**
 - VDD: 3.5–5.5V (running at 5V)
 - DIN VIH (min): 2.8V, VIL (max): 1.6V
-- Optimized current: ~5 mA/channel → ~15 mA/pixel at full white
-- Full array theoretical max: 2560 × 15 mA = 38.4A @ 5V (192W)
+- Current: 5.85 mA/channel → 17.6 mA/pixel at full white, measured on one lane of the first matrix on 2026-12-19 (the design assumed 5 mA and 15 mA)
+- Full array theoretical max: 2560 × 17.6 mA = 45 A @ 5V (225W)
 
 **Footprint Details:**
 - 4× corner pads, 0.40 mm × 0.40 mm each
@@ -262,7 +262,7 @@ Pitch: 1.5625mm (X) × 1.625mm (Y)
 2. **Controller/Power PCB (PDB)**
    - Done: schematic, placement, power copper and routing in `cad/pdb/` ([ADR 0006](docs/adr/0006-pdb-implementation.md))
    - Done: ordered from JLCPCB on 2026-12-06 (5 boards assembled: black, ENIG, 1 oz inner copper; Gerbers, JLC BOM and CPL in `cad/pdb/fab/`, placement checked in JLC's preview, [ADR 0004](docs/adr/0004-jlcpcb-assembly-files.md))
-   - Bring-up in the order of [`docs/pdb-spec.md`](docs/pdb-spec.md) §8. Step 1 was blocked by the AP33772S PD controller failing to start. Measured on 2026-12-17: it fails when VBUS steps up in microseconds (hot plug into a live 5 V port, as on the bench hub) and starts cleanly on a PD charger, which ramps VBUS; whether the board should soften that edge is open ([`docs/pdb-bringup-u2.md`](docs/pdb-bringup-u2.md)). Step 2 (PD contract): one board negotiated 9, 12, 15 and 20 V from a 20 V, 3 A charger on 2026-12-17, driven over Wi-Fi by the probe in `firmware/bringup`; 28 V is open until a 240 W (5 A, EPR) cable is at hand. Step 3 (5 V rail): the buck regulates at 5.0 V without a load and into the idle matrix (1.45 A, 2026-12-19); more load needs LED data, which is step 4
+   - Bring-up in the order of [`docs/pdb-spec.md`](docs/pdb-spec.md) §8. Step 1 was blocked by the AP33772S PD controller failing to start. Measured on 2026-12-17: it fails when VBUS steps up in microseconds (hot plug into a live 5 V port, as on the bench hub) and starts cleanly on a PD charger, which ramps VBUS; whether the board should soften that edge is open ([`docs/pdb-bringup-u2.md`](docs/pdb-bringup-u2.md)). Step 2 (PD contract): one board negotiated 9, 12, 15 and 20 V from a 20 V, 3 A charger on 2026-12-17, driven over Wi-Fi by the probe in `firmware/bringup`; 28 V is open until a 240 W (5 A, EPR) cable is at hand. Step 3 (5 V rail): the buck regulates at 5.0 V without a load and into the idle matrix (1.45 A, 2026-12-19); step 4 has started: lane 1 takes data from the PDB and loads the rail to 3.3 A
    - Back shell and cables; light-sensor Qwiic board
 
 3. **Firmware Architecture**

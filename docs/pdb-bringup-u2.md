@@ -126,11 +126,11 @@ about 4 V for more than 10 s after a healthy session (the switch isolates it).
 | cc:44 | PR #3 (other PC and cable): stuck. 2026-12-16 18:20–18:27: 5 healthy power-ups. 18:39, 20:15: stuck | unmodified |
 | cc:d8 | PR #3: stuck. 2026-12-16: stuck on about 20 plug-ins; healthy at 20:21, 21:20 (came up together with cd:10, whose +3V3 was jumpered to it) and 22:41 (after IPA cleaning). 2026-12-17: healthy when looked at 16 min after the 08:27 plug-in, stuck on the plug-ins at 09:41 and 09:43, still stuck at 12:45 after a reflash of its ESP. SCL pull-up resoldered at about 17:00; **healthy on all 10 plug-ins observed since** (17:06, 17:16, 17:26, 17:30, 17:32, 17:43, and 18:38, 18:42:00, 18:42:20, 18:42:33 with SCL shorted to ground; the last three were quick replugs, 3 to 8 s unplugged). With a FET on SCL from 20:34: stuck on 3 of 3 hot plugs into the hub, healthy on 4 of 4 into a PD charger | **reworked**, see below, plus a level-shifter FET on SCL (see "Supply ramp"). U2 is still off the bus on SDA |
 | cc:bc | PR #3: healthy. 19:08, 20:11: stuck. 2026-12-17 from 21:03: healthy on 5 of 5 plug-ins into a PD charger, stuck on 2 of 2 into the hub (21:08:00, 21:08:36). 21:27: healthy on the charger again, contracts up to 20 V | unmodified; on the power bank from 21:32; its 5 V buck ran without a load at 21:49–22:00; left at a 5 V contract with the rail off, and unplugged by hand at about 22:01 |
-| cc:8c | PR #3: healthy. 19:32: stuck. 2026-12-19 14:52: stuck on a hot plug into a PC port | unmodified; the matrix is connected to it (J1 and J2) since 2026-12-19; 192.168.178.83; on the power bank since 14:59, left at a 5 V contract with the rail off |
+| cc:8c | PR #3: healthy. 19:32: stuck. 2026-12-19 14:52: stuck on a hot plug into a PC port | unmodified; the matrix is connected to it since 2026-12-19, J2 only until 15:13 (J1 was forgotten); 192.168.178.83; on the power bank from 14:59, unplugged at 15:13 to connect J1, back on it from 15:14 with J1 and the fan |
 | cd:10 | healthy on every plug-in in PR #3 and six on 2026-12-16. 2026-12-17: plugged in at 09:42, **stuck** when first read at 12:38, healthy at 12:42 after a reflash of its ESP, with no power cycle in between | unmodified; was the +3V3 donor via J6 pins 1/3 at 21:14–21:20, check the jumpers are off |
 
 All five run the `firmware/bringup` probe: cc:8c the build of 2026-12-19
-14:55 (data lines low, `a<n>`, buck enable released at boot), cd:10 and
+15:21 (as aa4750b, plus the lane output), cd:10 and
 cc:bc the build of 2026-12-17 21:50 (e736ba7, PD and rail commands, Wi-Fi;
 192.168.178.57 and .59 on the bench network), cc:d8 the build of that
 morning with the dump and bus commands, cc:44 the build of 2026-12-16.
@@ -484,10 +484,13 @@ drops on its own were not. Voltage changes with the buck running (9 ↔
 
 ### 5 V rail with the matrix (2026-12-19, 14:59 to 15:06)
 
-Bring-up step 3, second part, on cc:8c (unmodified) with the matrix on J1
-and J2, on the power bank, with the firmware written on 2026-12-17 (data
-lines held low, `a<n>`, buck enable released at boot). No LED data is
-sent, so the 2560 LEDs are an idle load.
+Bring-up step 3, second part, on cc:8c (unmodified) with the matrix on
+J2, on the power bank, with the firmware written on 2026-12-17 (data lines
+held low, `a<n>`, buck enable released at boot). No LED data is sent, so
+the 2560 LEDs are an idle load. **The J1 data cable was not plugged in**,
+which came out at 15:13: the matrix's buffer inputs floated during
+everything in this section, and the held-low data lines were not part of
+the test.
 
 cc:8c started healthy on the bank (the bank's second clean start out of
 two, the third board to start cleanly on a PD source) and got the same six
@@ -527,10 +530,55 @@ So the 60 Hz bursts of the unloaded rail are gone with 1.5 A of load, as
 expected.
 
 Limits: one board, one matrix, an idle load of 1.5 A only, 2 minutes at
-most. The LEDs stayed dark throughout, as seen at the bench. Not exercised:
+most. The LEDs stayed dark throughout, as seen at the bench, with J1
+open. Not exercised:
 over-current and over-temperature switch-off, a failed sensor read, a
 voltage change with the buck running. Captures: `ripple.py` prints the
 figures above from them.
+
+### Lane 1 (2026-12-19, 15:12 to 15:21)
+
+Bring-up step 4, first part, on cc:8c on the power bank at the 9 V
+contract. The probe got a single-lane output for DATA1 (GPIO4, RMT, see
+"Tools"): `k` runs a bar down the lane, `w<n>` shows it white at level n.
+
+A first run at 15:12 went out with J1 still open and reached nothing. From
+15:14 J1 was connected.
+
+**The fan.** From 15:12 on the rail drew more with nothing lit: 1.41 to
+1.48 A 100 ms after switch-on, then 1.7 A, and 1.85 to 1.93 A from about
+2.5 s on. The committed build without the lane output, put back on the
+board for one run, showed the same climb, so it is not the firmware. The
+enclosure's fan hangs on the 5 V rail and is needed to keep the lit matrix
+cool; the climb is what a fan spinning up looks like, about 0.45 A. That
+it was attached between the runs of 15:06 (1.45 A, flat) and 15:12 is an
+assumption.
+
+**Data reaches lane 1**, by the current alone (four to three reports per
+level, dark before and after):
+
+| Level | Rail | Added by the lane | Per colour at full level | Input (U2, 9.1 V) |
+|---|---|---|---|---|
+| 0 | 4.99 V, 1.89 A | | | 1194 mA |
+| 8 | 4.99 V, 2.07 A | 0.18 A | 5.89 mA | 1320 mA |
+| 16 | 4.99 V, 2.23 A | 0.34 A | 5.60 mA | 1428 mA |
+| 32 | 4.98 V, 2.60 A | 0.71 A | 5.87 mA | 1680 mA |
+| 64 | 4.98 V, 3.32 A | 1.42 A | 5.91 mA | 2160 mA |
+| 0 | 4.99 V, 1.85 A | | | 1200 mA |
+
+- The current is linear in the level: **5.85 mA per colour at full
+  level**, 17.6 mA for a white LED, against the 5 and 15 mA assumed so
+  far. A white lane would take 5.6 A, the white matrix 45 A instead of
+  38 A. `src/led.h` now uses the measured figure.
+- The rail gave 3.32 A at 4.98 V from the 9 V contract.
+- At level 64 the input was 19.7 W for 16.5 W on the rail. The 3.3 V rail
+  is in the difference and U2's current steps by 24 mA, so this is a rough
+  figure, and it is below the 93 % the buck is meant to reach.
+- At the bench: the bar ran down the top eight rows from start to end,
+  both times, without stopping or changing colour, and the white was even
+  at every level, with no dead or wrong-coloured LED.
+
+Limits: one lane, white only, levels up to 64 for 4 s each, one contract.
 
 ## Open theories and next steps
 
@@ -546,9 +594,11 @@ I. **Carry on with the bring-up on a PD source.** Step 2 of
    not have; with the cable at hand the bank offered 3 A PDOs only.
    Step 3 as far as it goes without lighting LEDs is done: the 5 V buck
    regulates without a load and into the idle matrix (1.45 A), see "5 V
-   rail without a load" and "5 V rail with the matrix". More load needs
-   LED data, which is step 4 (one lane, then all eight): the probe has no
-   LED driver. Open and to keep in mind: over-current is only checked once
+   rail without a load" and "5 V rail with the matrix". Step 4 has
+   started: lane 1 takes data and loads the rail up to 3.3 A (see "Lane
+   1"). Next there: what the LEDs show, the rail on the scope under that
+   load, the buck's efficiency with a proper input measurement, then all
+   eight lanes, which needs the LCD_CAM driver of the real firmware. Open and to keep in mind: over-current is only checked once
    per report, about 0.6 s; the INA226's alert is not used yet; with a
    3 A cable the budget is 10.8 A at 20 V.
 II. **Find out which sources give a hard edge.** A PC's USB-C port with a
@@ -677,7 +727,17 @@ C. **Decide the fix.** If A and B hold, the PDB needs the shifter: a bodge
   boot and before an OTA update: a restart from software keeps the GPIOs
   as they were, so the build of 2026-12-17 (e736ba7, still on cd:10 and
   cc:bc) would most likely leave a running rail on, unwatched, through an
-  OTA update or a crash. That is read from the sources, not measured. `e` also refuses a
+  OTA update or a crash. That is read from the sources, not measured.
+
+  For bring-up step 4, on cc:8c since 2026-12-19 15:11 (`src/led.h`, also
+  checked by `test/test_pd.cpp`): DATA1 is driven by the RMT peripheral
+  with FastLED's WS2812B timing (250 and 875 ns high, 1.25 µs per bit).
+  `w<n>` shows lane 1, the top eight rows, white at level n of 255 (`w0` is
+  dark); it is refused with the rail off, and if the current now plus what
+  the level is expected to add (5 mA per colour at full level, the README's
+  figure at first, 5.85 mA as measured since 15:21) is over the limit in force. `k` runs a bar of
+  four LEDs down the lane in under two seconds. The report line ends the
+  rail part with `lane <level>`. `e` also refuses a
   contract reading above 28 V: a stuck U2 disturbs the bus, and a read of
   all ones would otherwise pass as a contract.
 
