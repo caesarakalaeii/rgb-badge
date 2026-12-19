@@ -125,14 +125,15 @@ about 4 V for more than 10 s after a healthy session (the switch isolates it).
 |---|---|---|
 | cc:44 | PR #3 (other PC and cable): stuck. 2026-12-16 18:20–18:27: 5 healthy power-ups. 18:39, 20:15: stuck | unmodified |
 | cc:d8 | PR #3: stuck. 2026-12-16: stuck on about 20 plug-ins; healthy at 20:21, 21:20 (came up together with cd:10, whose +3V3 was jumpered to it) and 22:41 (after IPA cleaning). 2026-12-17: healthy when looked at 16 min after the 08:27 plug-in, stuck on the plug-ins at 09:41 and 09:43, still stuck at 12:45 after a reflash of its ESP. SCL pull-up resoldered at about 17:00; **healthy on all 10 plug-ins observed since** (17:06, 17:16, 17:26, 17:30, 17:32, 17:43, and 18:38, 18:42:00, 18:42:20, 18:42:33 with SCL shorted to ground; the last three were quick replugs, 3 to 8 s unplugged). With a FET on SCL from 20:34: stuck on 3 of 3 hot plugs into the hub, healthy on 4 of 4 into a PD charger | **reworked**, see below, plus a level-shifter FET on SCL (see "Supply ramp"). U2 is still off the bus on SDA |
-| cc:bc | PR #3: healthy. 19:08, 20:11: stuck. 2026-12-17 from 21:03: healthy on 5 of 5 plug-ins into a PD charger, stuck on 2 of 2 into the hub (21:08:00, 21:08:36). 21:27: healthy on the charger again, contracts up to 20 V | unmodified; on the power bank from 21:32; its 5 V buck ran without a load at 21:49–21:52; left at a 5 V contract, rail off |
-| cc:8c | PR #3: healthy. 19:32: stuck | unmodified |
+| cc:bc | PR #3: healthy. 19:08, 20:11: stuck. 2026-12-17 from 21:03: healthy on 5 of 5 plug-ins into a PD charger, stuck on 2 of 2 into the hub (21:08:00, 21:08:36). 21:27: healthy on the charger again, contracts up to 20 V | unmodified; on the power bank from 21:32; its 5 V buck ran without a load at 21:49–22:00; left at a 5 V contract with the rail off, and unplugged by hand at about 22:01 |
+| cc:8c | PR #3: healthy. 19:32: stuck. 2026-12-19 14:52: stuck on a hot plug into a PC port | unmodified; the matrix is connected to it (J1 and J2) since 2026-12-19; 192.168.178.83; on the power bank since 14:59, left at a 5 V contract with the rail off |
 | cd:10 | healthy on every plug-in in PR #3 and six on 2026-12-16. 2026-12-17: plugged in at 09:42, **stuck** when first read at 12:38, healthy at 12:42 after a reflash of its ESP, with no power cycle in between | unmodified; was the +3V3 donor via J6 pins 1/3 at 21:14–21:20, check the jumpers are off |
 
-All five run the `firmware/bringup` probe: cd:10 and cc:bc the build of
-2026-12-17 21:50 (sent over the air) with the PD and rail commands and Wi-Fi (192.168.178.57 and .59
-on the bench network), cc:d8 the build of that morning with the dump and
-bus commands, the other two the build of 2026-12-16.
+All five run the `firmware/bringup` probe: cc:8c the build of 2026-12-19
+14:55 (data lines low, `a<n>`, buck enable released at boot), cd:10 and
+cc:bc the build of 2026-12-17 21:50 (e736ba7, PD and rail commands, Wi-Fi;
+192.168.178.57 and .59 on the bench network), cc:d8 the build of that
+morning with the dump and bus commands, cc:44 the build of 2026-12-16.
 
 ### Rework on cc:d8
 
@@ -454,17 +455,82 @@ the 5 V output. The LM5143 ran for the first time on any of the boards.
 - Switched off without a load, the rail falls by about 0.5 V per second
   at first and still holds 1 V after 50 s.
 - The rail reads steadier at 9 V (5.01 V every time) than at 20 V (4.98 to
-  5.04 V). The INA226 takes single 1.1 ms conversions, so this may be the
-  buck's light-load ripple; it needs the scope.
+  5.04 V). The scope shows why, see below.
 
 A meter on the 5 V output read 5 V while the rail was on.
 
-Limits: one board, no load, at most 30 s at a time. No scope on the 5 V
-output yet. Of the probe's switch-off conditions the hold time,
+On the scope (21:57 to 22:00, CH1 on J2's 5 V output, 10× probe, captures
+`cap_2157*` to `cap_2200*`):
+
+| Capture | Contract | Settings | Result |
+|---|---|---|---|
+| 215732 | 20 V | DC, 1 V/div, 40 µs per point, triggered by the rise | switch-on: monotonic ramp, 10 to 90 % in 4.24 ms, at 5.06 V after 6 ms (soft start is designed for 6.3 ms), highest point 5.12 V = 0.9 % above the end value, which is one or two ADC steps |
+| 215836 | 20 V | AC, 20 MHz limit, 20 mV/div, 0.04 µs per point | flat over 28 µs: 3 mV between the 1st and 99th percentile, no switching edge in the window |
+| 215851, 215945 | 20 V | same, 40 and 100 µs per point | a sawtooth: up by about 70 mV within one or two points, then a straight fall for 16.7 ms. 70 mV (1st to 99th percentile), at most 96 mV peak to peak |
+| 220009 | 9 V | same, 100 µs per point | flat over 70 ms: 7 mV, 1.2 mV rms |
+
+So without a load and from 20 V the buck works in bursts, about 60 per
+second, and coasts in between; the LM5143 is strapped for diode emulation
+at light load. From 9 V no bursts show at this resolution. The burst
+ripple is ±0.7 % of 5 V. What the rail does under load is not measured.
+
+Limits: one board, no load, at most 30 s at a time; one capture per
+setting; the probe was on its ground lead, so the fast captures are an
+upper bound for noise, not a ripple measurement. Of the probe's switch-off conditions the hold time,
 the `o` command, a request below 9 V and the refusal were exercised;
 over-current, over-temperature, a failed sensor read and a contract that
 drops on its own were not. Voltage changes with the buck running (9 ↔
 20 V) were not tried.
+
+### 5 V rail with the matrix (2026-12-19, 14:59 to 15:06)
+
+Bring-up step 3, second part, on cc:8c (unmodified) with the matrix on J1
+and J2, on the power bank, with the firmware written on 2026-12-17 (data
+lines held low, `a<n>`, buck enable released at boot). No LED data is
+sent, so the 2560 LEDs are an idle load.
+
+cc:8c started healthy on the bank (the bank's second clean start out of
+two, the third board to start cleanly on a PD source) and got the same six
+PDOs as cc:bc.
+
+| Time | Contract | What | Rail (INA226) | Input (U2) |
+|---|---|---|---|---|
+| 15:00:19 | 9 V | limit 4 A, `e`, 12 s | 4.99 V, 1.40 to 1.46 A | 9.12 V, 888 to 912 mA |
+| 15:00:51 | 9 V | OTA update sent with the rail on | "rail OFF: OTA update" before the upload; after the restart off, 0.58 V and falling, 0.00 A | 72 mA |
+| 15:01:59 | 20 V | limit 6 A, `e` every 15 s, 124 s | 5.03 V in all 191 reports, 1.34 to 1.59 A, mean 1.47 A | 20.16 to 20.32 V, 384 to 456 mA, mean 419 mA |
+| 15:05:05 | 9 V | `e`, 30 s, then off by the hold time | 4.99 V, 1.47 A; limit shown as 4.9 A, the 9 V budget | |
+
+- **Idle matrix: about 1.45 A at 5 V, 7.3 W**, or 0.57 mA per LED.
+- Over the 124 s at 20 V the TMP102 next to the buck rose from 24.1 to
+  26.9 °C and was still rising by about 1 K per minute; the other one went
+  from 23.8 to 25.0 °C. No I²C error, U2 present throughout.
+- Input power at 20 V was about 8.5 W for 7.4 W into the matrix, with the
+  3.3 V rail and Wi-Fi in the difference. U2's current reading steps by
+  24 mA (6 % here), so this is no efficiency figure.
+- With a load U2's CURRENT follows the load; the flat 72 mA is what it
+  shows with the buck off.
+- The restart fix works as far as tested: the rail went off before the
+  update and was off after it. That the old build leaves it on was not
+  shown.
+
+On the scope (CH1 on the 5 V rail, 10× probe; AC captures with the 20 MHz
+limit and 20 mV/div):
+
+| Capture | Contract | Result |
+|---|---|---|
+| 150020 | 9 V | switch-on into the matrix: monotonic, 10 to 90 % in 4.12 ms, flat after 6 ms, no overshoot, no dip. The trace runs from −0.27 to 4.77 V, a span of 5.04 V; the scope's zero was off |
+| 150208 | 20 V | 28 µs window: 13 mV (1st to 99th percentile), 3.2 mV rms, with a pattern about every 2 µs, which fits two phases at 248 kHz |
+| 150224 | 20 V | 70 ms window: 10 mV, 2.1 mV rms, no bursts |
+| 150516, 150532 | 9 V | 9 and 10 mV, 2.0 and 1.9 mV rms |
+
+So the 60 Hz bursts of the unloaded rail are gone with 1.5 A of load, as
+expected.
+
+Limits: one board, one matrix, an idle load of 1.5 A only, 2 minutes at
+most. The LEDs stayed dark throughout, as seen at the bench. Not exercised:
+over-current and over-temperature switch-off, a failed sensor read, a
+voltage change with the buck running. Captures: `ripple.py` prints the
+figures above from them.
 
 ## Open theories and next steps
 
@@ -478,12 +544,13 @@ I. **Carry on with the bring-up on a PD source.** Step 2 of
    2026-12-17 for 9, 12, 15 and 20 V (see "PD contracts on a charger").
    Open: 28 V. It needs a 240 W (5 A, EPR) cable, which the bench does
    not have; with the cable at hand the bank offered 3 A PDOs only.
-   Step 3 has started: the 5 V buck regulates without a load (see "5 V
-   rail without a load"). Next there: a meter and the scope on the 5 V
-   output, then the matrix as the load, since no electronic load is at
-   hand. Before the matrix: the probe leaves the eight data lines
-   floating, and its 1 A limit is below what 2560 idle LEDs are expected
-   to draw.
+   Step 3 as far as it goes without lighting LEDs is done: the 5 V buck
+   regulates without a load and into the idle matrix (1.45 A), see "5 V
+   rail without a load" and "5 V rail with the matrix". More load needs
+   LED data, which is step 4 (one lane, then all eight): the probe has no
+   LED driver. Open and to keep in mind: over-current is only checked once
+   per report, about 0.6 s; the INA226's alert is not used yet; with a
+   3 A cable the budget is 10.8 A at 20 V.
 II. **Find out which sources give a hard edge.** A PC's USB-C port with a
    C-to-C cable, a power bank, the hub. That decides how often a user or
    the bench will meet the fault: flashing and debugging over USB happen
@@ -600,6 +667,20 @@ C. **Decide the fix.** If A and B hold, the PDB needs the shifter: a bodge
   read. A request (`r<n>`) for less than 9 V turns the rail off first. For
   what was exercised see "5 V rail without a load".
 
+  Written on 2026-12-17 22:05 for the matrix as the load and run on cc:8c
+  on 2026-12-19 (see "5 V rail with the matrix"): the eight
+  LED data lines (GPIO 4–7, 15–18) are held low from the start of
+  `setup()`; `a<n>` sets the rail's current limit in amperes (it boots at
+  1 A), and the limit in force is never more than 90 % of the contract's
+  power at 5 V (10.8 A at 20 V × 3 A) or the buck's 26 A; the report shows
+  it (`rail ON 5.01 V 0.00 A of 4.9 A`). The buck's enable is released at
+  boot and before an OTA update: a restart from software keeps the GPIOs
+  as they were, so the build of 2026-12-17 (e736ba7, still on cd:10 and
+  cc:bc) would most likely leave a running rail on, unwatched, through an
+  OTA update or a crash. That is read from the sources, not measured. `e` also refuses a
+  contract reading above 28 V: a stuck U2 disturbs the bus, and a read of
+  all ones would otherwise pass as a contract.
+
   With a git-ignored `src/wifi_secret.h` (`#define WIFI_SSID`, `WIFI_PASS`
   and `OTA_PASS`, each a string) the probe joins the Wi-Fi, prints its MAC,
   address and signal strength in every report line, mirrors its output to
@@ -610,16 +691,18 @@ C. **Decide the fix.** If A and B hold, the PDB needs the shifter: a bodge
 - `firmware/bringup/host/` (Python 3, pyserial; Pillow for screenshots):
   - `station.py`: logs every board that appears on any `/dev/ttyACM*`, keyed
     by MAC (the USB serial number), into `boards.log`.
-  - `net.py`: the probe's Wi-Fi console from the PC (`net.py <address>
-    <seconds> [command]`); the PC has no `nc`. Used for the contracts of
+  - `net.py`: the probe's console from the PC, over Wi-Fi or USB (`net.py
+    <address or /dev/ttyACM0> <seconds> [command]`); the PC has no `nc`. Used for the contracts of
     2026-12-17. An OTA update of cd:10 worked the same evening.
+  - `ripple.py`: peak to peak and rms of CH1 from captures taken AC
+    coupled.
   - `scope.py`: UNI-T UPO1104 access with workarounds for its USBTMC quirks
     (documented in the file), among them the trigger source command
     (`:TRIGger:SOURce CHANnel<n>`, so the scope can trigger on any channel).
     `--selftest` checks the read path against the scope.
   - `capture.py`: records each plug-in trigger as JSON, 700 points per
     channel at the timebase set on the scope. `--force` triggers at once,
-    as a check without a plug-in. It retries a read that comes back empty
+    as a check without a plug-in; `--once` stops after one capture. It retries a read that comes back empty
     and survives a lost capture; before 2026-12-17 17:25 one such reply
     ended it, which cost five plug-ins.
   - `verdict.py`: classifies the captures as stuck or healthy

@@ -307,7 +307,11 @@ shell).
      below a 9 V contract and switches off on over-current, over-temperature
      or a failed sensor read. Status: on 2026-12-17 the buck regulated at
      5.0 V without a load from a 9 V and a 20 V contract on one board (by
-     the INA226 and a meter); no load or scope yet.
+     the INA226 and a meter). On the scope it comes up in 6 ms without
+     overshoot; without a load it ripples by 70 mV from 20 V (bursts, 60
+     per second) and by under 10 mV from 9 V. On 2026-12-19 it fed the
+     idle matrix on a second board: 1.45 A at 5.0 V, ripple about 10 mV,
+     +2.8 K next to the buck after 2 minutes. More load needs step 4.
   4. One lane, then all 8 at 60 FPS.
   5. Calibrate the power model against the INA226.
   6. A thermal soak to set the sustained cap.
