@@ -130,7 +130,7 @@ about 4 V for more than 10 s after a healthy session (the switch isolates it).
 | cd:10 | healthy on every plug-in in PR #3 and six on 2026-12-16. 2026-12-17: plugged in at 09:42, **stuck** when first read at 12:38, healthy at 12:42 after a reflash of its ESP, with no power cycle in between | unmodified; was the +3V3 donor via J6 pins 1/3 at 21:14–21:20, check the jumpers are off |
 
 All five run the `firmware/bringup` probe: cc:8c the build of 2026-12-19
-15:21 (as aa4750b, plus the lane output), cd:10 and
+16:40 (eight lanes through LCD_CAM), cd:10 and
 cc:bc the build of 2026-12-17 21:50 (e736ba7, PD and rail commands, Wi-Fi;
 192.168.178.57 and .59 on the bench network), cc:d8 the build of that
 morning with the dump and bus commands, cc:44 the build of 2026-12-16.
@@ -641,6 +641,44 @@ calibration and for up to about 100 s during the captures, one contract.
 The probe was on its ground lead, so the 140 kHz ringing may be partly its
 own.
 
+### All eight lanes (2026-12-19, 16:39 to 16:43)
+
+Bring-up step 4, second part, on cc:8c in the assembled badge on the power
+bank, 9 V contract, fan running.
+
+The probe now sends all eight lanes at once through the LCD_CAM
+peripheral, with the framework's i80 LCD driver (ESP-IDF 5.5.6) and DMA:
+every LED bit is four bus bytes at 3.2 MHz (all lanes high, the bit twice,
+all low), a frame is 30 784 bytes and takes 9.6 ms. The single-lane RMT
+output is gone. Two things the driver wants that the LEDs do not: a write
+clock pin and a D/C pin. Both are given GPIO8, the one unrouted pin; a
+first attempt without a write clock pin was refused with
+ESP_ERR_INVALID_ARG. That cost nothing: the bus is set up at the first
+frame, not at boot, so the probe kept running and nothing was lit.
+
+By the current (dark at the end: 1.90 A, fan included):
+
+| Command | Shown | Rail | Added |
+|---|---|---|---|
+| `l1` to `l8` | one lane white at level 16, the rest dark | 2.19 to 2.23 A | 0.29 to 0.33 A each |
+| `w8` | all eight lanes white at level 8 | 3.25 A | 1.35 A |
+| `k`, twice | a bar of four LEDs down all lanes together | | 81 frames in 1350 ms: 60.0 per second |
+
+- Every lane takes data and draws what the model expects (0.35 A for a
+  lane at level 16, 1.41 A for all eight at level 8, both a few percent
+  high).
+- **60 frames per second holds**, each frame encoded and sent in its
+  16.7 ms slot, with Wi-Fi and the console running.
+- No I²C error; the TMP102s read 28.0 and 27.9 °C at the end.
+- At the bench: the lanes lit one after the other from top to bottom,
+  each a clean band of eight rows; the white over the whole matrix was
+  even, with no dead or wrong-coloured LED; the eight bars ran in step
+  from start to end, without flicker or stray pixels.
+
+Limits: white only, levels 8 and 16, a few seconds each; one contract; no
+look at the data lines themselves (the scope sat on the rail); frames
+with a moving pattern for 1.35 s at a time, not sustained.
+
 ## Open theories and next steps
 
 **Current plan (2026-12-17, 21:15).** The level shifter of steps A to C is
@@ -653,15 +691,17 @@ I. **Carry on with the bring-up on a PD source.** Step 2 of
    2026-12-17 for 9, 12, 15 and 20 V (see "PD contracts on a charger").
    Open: 28 V. It needs a 240 W (5 A, EPR) cable, which the bench does
    not have; with the cable at hand the bank offered 3 A PDOs only.
-   Step 3 as far as it goes without lighting LEDs is done: the 5 V buck
-   regulates without a load and into the idle matrix (1.45 A), see "5 V
-   rail without a load" and "5 V rail with the matrix". Step 4 has
-   started: lane 1 takes data and loads the rail up to 3.3 A (see "Lane
-   1"). Next there: what the LEDs show, the rail on the scope under that
-   load, the buck's efficiency with a proper input measurement, then all
-   eight lanes, which needs the LCD_CAM driver of the real firmware. Open and to keep in mind: over-current is only checked once
-   per report, about 0.6 s; the INA226's alert is not used yet; with a
-   3 A cable the budget is 10.8 A at 20 V.
+   Step 3 is done as far as the bench allows: the 5 V buck regulates
+   without a load and into the matrix (see "5 V rail without a load" and
+   "5 V rail with the matrix"). Step 4 is done as far as the probe goes:
+   all eight lanes take data through LCD_CAM at 60 frames per second (see
+   "Lane 1" and "All eight lanes"). Open: the buck's efficiency with a
+   proper input measurement, more load than 3.3 A (the 20 V contract
+   allows 10.8 A with the 3 A cable), sustained frames, and the 28 V
+   contract, which waits for a 240 W cable. After that the bring-up list
+   of `docs/pdb-spec.md` §8 is through and the real firmware is next. To
+   keep in mind: over-current is only checked once per report, about
+   0.6 s; the INA226's alert is not used yet.
 II. **Find out which sources give a hard edge.** A PC's USB-C port with a
    C-to-C cable, a power bank, the hub. That decides how often a user or
    the bench will meet the fault: flashing and debugging over USB happen
@@ -788,19 +828,18 @@ C. **Decide the fix.** If A and B hold, the PDB needs the shifter: a bodge
   boot and before an OTA update: a restart from software keeps the GPIOs
   as they were, so the build of 2026-12-17 (e736ba7, still on cd:10 and
   cc:bc) would most likely leave a running rail on, unwatched, through an
-  OTA update or a crash. That is read from the sources, not measured.
+  OTA update or a crash. That is read from the sources, not measured. `e` also refuses a contract reading above 28 V: a stuck U2 disturbs the bus, and a read of all ones would otherwise pass as a contract.
 
-  For bring-up step 4, on cc:8c since 2026-12-19 15:11 (`src/led.h`, also
-  checked by `test/test_pd.cpp`): DATA1 is driven by the RMT peripheral
-  with FastLED's WS2812B timing (250 and 875 ns high, 1.25 µs per bit).
-  `w<n>` shows lane 1, the top eight rows, white at level n of 255 (`w0` is
-  dark); it is refused with the rail off, and if the current now plus what
-  the level is expected to add (5 mA per colour at full level, the README's
-  figure at first, 5.85 mA as measured since 15:21) is over the limit in force. `k` runs a bar of
-  four LEDs down the lane in under two seconds. The report line ends the
-  rail part with `lane <level>`. `e` also refuses a
-  contract reading above 28 V: a stuck U2 disturbs the bus, and a read of
-  all ones would otherwise pass as a contract.
+  For bring-up step 4, on cc:8c since 2026-12-19 16:40 (`src/led.h`, also
+  checked by `test/test_pd.cpp`): all eight data lines are driven together
+  by the LCD_CAM peripheral (see "All eight lanes"; until 16:39 it was
+  DATA1 alone through the RMT peripheral). `w<n>` shows all lanes white at
+  level n of 255 (`w0` is dark), `l<n>` lane n alone at level 16 (lane 1 is
+  the top eight rows). Both are refused with the rail off, and if the
+  current now plus what the frame is expected to add (5.85 mA per colour
+  at full level, as measured) is over the limit in force. `k` runs a bar
+  of four LEDs down all lanes at 60 frames per second and prints the rate
+  it reached. The report line ends with `lanes` and the eight levels.
 
   With a git-ignored `src/wifi_secret.h` (`#define WIFI_SSID`, `WIFI_PASS`
   and `OTA_PASS`, each a string) the probe joins the Wi-Fi, prints its MAC,

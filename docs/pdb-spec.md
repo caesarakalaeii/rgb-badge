@@ -159,7 +159,9 @@ USB, which leaves **31**. All 31 are allocated:
   video needs.
 - If pins run short, move the buttons and the buck enable to an I²C expander
   such as a TCA9534.
-- The WR clock pin may come free if the driver allows leaving it unassigned.
+- The WR clock pin cannot come free: the i80 driver (ESP-IDF 5.5) refuses to
+  start without a pin for WR and one for D/C. Both are given GPIO8, which
+  works (bring-up, 2026-12-19); no further pin is needed.
 
 ## 4. Peripherals
 
@@ -319,6 +321,8 @@ shell).
      Status: on 2026-12-19 lane 1 took data and loaded the rail to 3.3 A
      at 4.98 V; the bar ran cleanly and the white was even. With the fan
      running (100 µF at its connector) the rail stays within 9 mV at that
-     load, and a 1.4 A step moves it by less than 15 mV.
+     load, and a 1.4 A step moves it by less than 15 mV. The same day all
+     eight lanes took data through LCD_CAM, each drawing what the model
+     expects, and a moving bar on all lanes held 60 frames per second.
   5. Calibrate the power model against the INA226.
   6. A thermal soak to set the sustained cap.
