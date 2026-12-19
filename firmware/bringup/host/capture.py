@@ -1,9 +1,10 @@
 """Plug-in recorder: arm a single shot, wait for the trigger, save all four
-channels as cap_<HHMMSS>.json, re-arm. Runs until killed.
+channels as cap_<HHMMSS>.json, re-arm. Runs until killed, or once.
 
     python3 capture.py           # 700 points per channel, 100 us apart at 5 ms/div
     python3 capture.py --shots   # plus a screenshot per capture
     python3 capture.py --force   # trigger at once: a check without a plug-in
+    python3 capture.py --once    # stop after the first capture
 
 A screenshot costs about 10 s, long enough to miss a quick replug.
 
@@ -41,3 +42,5 @@ while True:
     if "--shots" in sys.argv:
         scope.screenshot(f"cap_{stamp}.png")
     print(f"captured {stamp}", flush=True)
+    if "--once" in sys.argv:
+        break
