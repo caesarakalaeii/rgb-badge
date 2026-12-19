@@ -679,6 +679,49 @@ Limits: white only, levels 8 and 16, a few seconds each; one contract; no
 look at the data lines themselves (the scope sat on the rail); frames
 with a moving pattern for 1.35 s at a time, not sustained.
 
+### Load run at the 20 V contract (2026-12-19, 16:50 to 16:54)
+
+cc:8c in the assembled badge on the power bank, 20 V × 3 A contract, limit
+set to 10 A, fan running. `host/load_run.py` showed all lanes white at
+rising levels (5 s at level 8, 12 s each at 16, 24 and 32, 10 s at 40),
+then 30 s dark with the fan on. The figures are means over the second half
+of each step; the input is U2's reading.
+
+| Level | Rail | Model | Input | Out | In | Out/in | TMP102 at the end |
+|---|---|---|---|---|---|---|---|
+| 8 | 5.03 V, 3.28 A | 3.31 A | 20.32 V, 0.96 A | 16.5 W | 19.5 W | 0.84 | 28.8, 28.4 °C |
+| 16 | 5.02 V, 4.66 A | 4.72 A | 20.28 V, 1.41 A | 23.4 W | 28.5 W | 0.82 | 29.1, 28.1 °C |
+| 24 | 5.01 V, 6.06 A | 6.13 A | 20.26 V, 1.83 A | 30.4 W | 37.0 W | 0.82 | 29.2, 28.2 °C |
+| 32 | 5.02 V, 7.48 A | 7.54 A | 20.20 V, 2.27 A | 37.5 W | 46.0 W | 0.82 | 30.0, 28.5 °C |
+| 40 | 5.00 V, 8.85 A | 8.95 A | 20.16 V, 2.66 A | 44.3 W | 53.6 W | 0.83 | 30.4, 28.9 °C |
+
+- **The rail holds 5.00 to 5.03 V up to 8.85 A, 44 W.** No switch-off, no
+  I²C error.
+- The current follows the model (1.9 A for the dark matrix and the fan,
+  plus 5.85 mA per colour) within 1 to 2 %.
+- VBUS at the board falls by 0.16 V at 2.66 A.
+- **Out/in is 0.82 to 0.84 at every step, and it was 0.85 at 3.3 A from
+  the 9 V contract.** If that were the buck's efficiency, it would be far
+  below the 93 % the design aims for, with 9 W lost on the board at the
+  top step. A ratio that is the same at 9 V and at 20 V, and from 16 to
+  54 W, looks more like a scale error in one of the two current readings
+  than like a converter: U2's CURRENT reading about 12 % high (its sense
+  resistor is 5 mΩ, and a milliohm of copper in the sense path would do
+  it) would put the buck at 95 %. Neither is shown. The board sensors rose
+  by 1.6 K in the minute, which does not decide it. **Open until the
+  input power is measured independently** (the bank's display, a USB-C
+  meter, or a meter in the 5 V path to check the INA226).
+- On the scope, in a second pass at level 32 (7.46 A, capture 165333,
+  70 ms window, forced): 27 mV between the 1st and 99th percentile,
+  5.3 mV rms. A 28 µs capture meant for the same load (165359) was taken
+  after the lanes had gone dark: 31 mV, 4.4 mV rms at 1.9 A.
+- After both passes the board sensors read 31 °C. How warm the matrix got
+  was not measured: it has no sensor.
+
+Limits: white only; at most 12 s per level and 24 s at level 32; nothing
+above 8.85 A (the contract's budget is 10.8 A, and 3 A at the input is
+the bank's limit); one board.
+
 ## Open theories and next steps
 
 **Current plan (2026-12-17, 21:15).** The level shifter of steps A to C is
@@ -695,10 +738,11 @@ I. **Carry on with the bring-up on a PD source.** Step 2 of
    without a load and into the matrix (see "5 V rail without a load" and
    "5 V rail with the matrix"). Step 4 is done as far as the probe goes:
    all eight lanes take data through LCD_CAM at 60 frames per second (see
-   "Lane 1" and "All eight lanes"). Open: the buck's efficiency with a
-   proper input measurement, more load than 3.3 A (the 20 V contract
-   allows 10.8 A with the 3 A cable), sustained frames, and the 28 V
-   contract, which waits for a 240 W cable. After that the bring-up list
+   "Lane 1" and "All eight lanes"). The rail has carried 8.85 A from the 20 V contract (see
+   "Load run at the 20 V contract"). Open: the buck's efficiency, which
+   reads 83 % by U2's figures and needs an independent input
+   measurement; sustained load and frames, with the matrix's temperature
+   watched; and the 28 V contract, which waits for a 240 W cable. After that the bring-up list
    of `docs/pdb-spec.md` §8 is through and the real firmware is next. To
    keep in mind: over-current is only checked once per report, about
    0.6 s; the INA226's alert is not used yet.
@@ -856,6 +900,11 @@ C. **Decide the fix.** If A and B hold, the PDB needs the shifter: a bodge
     2026-12-17. An OTA update of cd:10 worked the same evening.
   - `ripple.py`: peak to peak and rms of CH1 from captures taken AC
     coupled.
+  - `load_run.py`: all lanes white at rising levels, each for a set time,
+    with a table of rail and input figures per level, then dark with the
+    fan on, then off. Stops early if the probe switches the rail off or
+    refuses a frame, or a board sensor passes 55 °C. `load_run.py check`
+    tests its parser without a board.
   - `scope.py`: UNI-T UPO1104 access with workarounds for its USBTMC quirks
     (documented in the file), among them the trigger source command
     (`:TRIGger:SOURce CHANnel<n>`, so the scope can trigger on any channel).

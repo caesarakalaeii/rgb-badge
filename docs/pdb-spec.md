@@ -324,5 +324,8 @@ shell).
      load, and a 1.4 A step moves it by less than 15 mV. The same day all
      eight lanes took data through LCD_CAM, each drawing what the model
      expects, and a moving bar on all lanes held 60 frames per second.
+     From the 20 V contract the rail then carried 8.85 A at 5.00 V. By the
+     AP33772S's input reading 83 % of the power arrives on the rail; that
+     figure is not trusted yet and needs an independent measurement.
   5. Calibrate the power model against the INA226.
   6. A thermal soak to set the sustained cap.
