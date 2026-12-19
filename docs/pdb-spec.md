@@ -156,7 +156,9 @@ USB, which leaves **31**. All 31 are allocated:
 | Buttons 2, 3 | 47, 48 | 2 |
 
 - microSD runs 1-bit. That gives about 5 MB/s against the 0.46 MB/s that 60 FPS
-  video needs.
+  video needs. Measured on 2026-12-19 with a 128 GB card: 4.7 MB/s reading
+  and 3.6 MB/s writing at a 40 MHz bus clock, half of that at 20 MHz. The
+  card has to be FAT32: the prebuilt ESP-IDF libraries come without exFAT.
 - If pins run short, move the buttons and the buck enable to an I²C expander
   such as a TCA9534.
 - The WR clock pin cannot come free: the i80 driver (ESP-IDF 5.5) refuses to
@@ -297,7 +299,12 @@ shell).
      on a PD charger; see [`pdb-bringup-u2.md`](pdb-bringup-u2.md). The IMU
      and the microphone answer and read sensibly (2026-12-19). The fan
      raises the microphone's level by 34 dB, in every octave band (the
-     probe's `s` command prints them); what to do about that is open.
+     probe's `s` command prints them). Talking 10 to 20 cm away (about 80 dB
+     SPL at the port) still shows, by 3 to 11 dB in the bands from 125 Hz
+     to 1 kHz; nothing was seen from 2 kHz up. The noise is steady within
+     0.5 dB while the badge lies still. All three axes of the IMU read 1 g
+     within 2 %. What to do about the fan's noise is open. The
+     microSD socket reads and writes (`c`, `C`; 2026-12-19).
   2. PD contract at 9, 20 and 28 V. The probe lists the source's PDOs (`p`)
      and requests a fixed one (`r<n>`, never above 28 V). A charger's cable
      carries no USB data, so the probe also reports and takes commands over

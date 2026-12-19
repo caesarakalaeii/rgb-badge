@@ -743,8 +743,6 @@ window per report, 12 reports per condition):
   −37.6 dBFS; by the part's sensitivity (−26 dBFS at 94 dB SPL) that is
   about 82 dB SPL at the port, where a quiet room read 48. The port sits
   in the fan's air stream. Lit LEDs add nothing to it.
-- Not done yet: moving the badge to see which axis is which, and sound
-  against the fan.
 
 **The fan's noise by octave** (17:06, the probe's new `s` command: 16
 windows of 64 ms, Hann, dBFS per octave band; two or three runs each,
@@ -767,10 +765,131 @@ which agree within 1 dB except in the quiet room):
 - Whether this is sound, air blowing across the port, or the fan's motor
   coupling in electrically is not separated.
 
+**A sound test without sound** (18:11, before the two runs above). Fan on, one spectrum every
+1.6 s: six with the matrix dark, then lane 1 was lit as the cue to make
+sound near the badge. The cue was not understood, and no sound was made.
+The spectra changed all the same, about 8 s after the lane was lit, and
+stayed changed for nine readings (14 s):
+
+| Band | 31 | 63 | 125 | 250 | 500 | 1k | 2k | 4k | 8k | All |
+|---|---|---|---|---|---|---|---|---|---|---|
+| First six readings | −58.2 | −50.2 | −47.2 | −50.0 | −51.4 | −50.3 | −42.9 | −43.0 | −48.3 | −37.6 |
+| The nine changed readings | −57.5 | −49.6 | −45.5 | −47.2 | −48.2 | −47.1 | −42.2 | −45.3 | −48.9 | −37.0 |
+| Change, dB | +0.7 | +0.6 | +1.7 | +2.8 | +3.2 | +3.2 | +0.7 | −2.3 | −0.6 | +0.6 |
+
+- This says nothing about sound against the fan; that test is still to
+  do.
+- **The fan's noise at the port is not constant.** With nobody making a
+  sound, the 250 Hz to 1 kHz bands rose by about 3 dB and the 4 kHz band
+  fell by 2.3 dB, where the first six readings stay within 0.5 dB of each
+  other. The lit lane is not a likely cause: the change came 8 s after it,
+  and all lanes lit changed no band above 63 Hz by more than 1 dB in the
+  table above.
+- What changed physically was not recorded (the run kept only the spectra,
+  not the IMU's readings). The user took the run for the IMU test, so the
+  badge may well have been picked up and turned. A fixed noise level per band, subtracted in
+  firmware, would have been off by 2 to 3 dB here.
+
+**Sound against the fan** (18:31, the badge lying flat, as the user says and
+the accelerometer shows, scope probe removed). Fan on, one spectrum about every
+1.9 s: eight in silence, then lane 1 lit as the cue and 16 more, then
+four with the matrix dark again. The sound started at the seventh
+reading after the cue and lasted to the 16th:
+
+| Band | 31 | 63 | 125 | 250 | 500 | 1k | 2k | 4k | 8k | All |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Fan only, before (8 readings) | −57.9 | −50.1 | −47.3 | −50.5 | −51.9 | −50.6 | −43.0 | −42.7 | −47.9 | −37.6 |
+| With sound, median of 9 | −57.1 | −50.2 | −44.0 | −46.1 | −40.7 | −46.3 | −42.5 | −42.3 | −47.4 | −35.1 |
+| With sound, strongest reading | | | −41.2 | −43.0 | −31.6 | −40.0 | −41.3 | | | −29.9 |
+| Fan only, after (4 readings) | −58.6 | −51.2 | −47.5 | −50.6 | −51.7 | −50.4 | −42.8 | −42.4 | −47.8 | −37.5 |
+
+- **Sound shows through the fan's noise from 125 Hz to 1 kHz:** by 11 dB
+  in the 500 Hz band (20 dB at its strongest), and by 3 to 4 dB in the
+  bands next to it. The strongest frequency moved from the fan's 109 Hz
+  to between 156 and 656 Hz. By the part's sensitivity the 500 Hz band
+  then held about 79 dB SPL at the port, 88 at its strongest.
+- **Nothing shows at 2 kHz and above** (changes of 0.5 dB or less), where
+  the fan's noise is highest, about 78 dB SPL per band. The sound was the
+  user talking, 10 to 20 cm from the badge, and speech carries little up
+  there: this shows that speech at that distance does not clear the noise
+  above 2 kHz, not that those bands are deaf.
+- Talking at that distance is roughly 75 to 85 dB SPL, so the 79 measured
+  says the microphone's scale is about right. By distance alone the same
+  voice at 1 m would be 16 dB weaker, about 63 dB SPL in the 500 Hz band,
+  under the fan's 68 there: **conversation at arm's length and beyond
+  would not show.** That is reckoned, not measured.
+- The level over all bands rose by 2.5 dB (8 dB at its strongest): a
+  plain level meter sees this sound, but only just.
+- **With the badge lying still the fan's noise held within 0.5 dB** in
+  every band from 125 Hz up, before and after the sound, over a minute.
+  So the shift in the run without sound, below, most likely came from the
+  badge being handled. A fixed level per band can then serve as the floor
+  in firmware, with a few dB of margin for handling.
+- The rail's 30 s hold ran out right after the 16th reading, because a
+  reading takes 1.9 s and not the 1.1 s the run was planned with. It was
+  switched on again within the second, with the fan still turning, and
+  the four readings after it match the eight before.
+
+**IMU axes** (18:14, rail off, scope probe removed, the badge turned by
+hand; one sample per 0.6 s). Five positions were held, each for 2 to 11 s:
+
+| Position | x, g | y, g | z, g |
+|---|---|---|---|
+| 1. Lying flat | −0.005 | +0.006 | −0.978 |
+| 2. | −0.04 | +1.005 | +0.04 |
+| 3. | −1.016 | +0.00 | +0.03 |
+| 4. | +1.000 | +0.03 | +0.10 |
+| 5. (2 s, not settled) | −0.05 | −0.98 | −0.17 |
+
+- **All three accelerometer axes work**, and each reads 1 g within 2 %
+  when it points up or down (x: −1.016 and +1.000; y: +1.005 and about
+  −0.98; z: −0.978, one direction only).
+- **All three gyro axes respond** (up to 140 dps in the turns) and return
+  to the rest offset. The gyro's sign agrees with the accelerometer's:
+  tipping the badge from flat to position 2 read −95 dps about x while
+  the 1 g moved from −z to +y, which is what the right-hand rule gives.
+- **Axes of the badge**, taking position 1 as flat with the LEDs up and
+  position 2 as upright as worn, which was the order asked for: **+y
+  points to the top edge, +z out of the back towards the wearer, and +x,
+  which follows from those two, to the left edge as seen from the
+  front.** Position 3 then stood on that left edge and position 4 on the
+  right one, position 5 was upside down. +z out of the back agrees with
+  the layout: U9 is on the PDB's top side, which faces the wearer.
+- Not compared with the axes drawn in the LSM6DS3TR-C's datasheet.
+
 A first attempt at the two rail-on conditions recorded nothing of use: the
 board had restarted at 17:00:31 (uptime 12 s at 17:00:43, contract back at
 5 V, U2 healthy), so the rail stayed off, and the commands' replies were
 not looked at. The restart was the board being replugged by hand.
+
+### microSD (2026-12-19, 18:48 to 18:50)
+
+cc:8c in the assembled badge, rail off, on the 5 V contract. The card: a
+128 GB one (it names itself SN128), sold as exFAT, which the FAT library
+of this build cannot read (`FF_FS_EXFAT` is 0 in the prebuilt ESP-IDF
+libraries). `host/sdcard.py` made it FAT32 on the PC (one partition, 32 KB
+clusters) and put a 4 MB `test.bin` on it, CRC-32 73518964. Then, with the
+probe's `c` and `C` commands, 1-bit SD mode:
+
+| Bus clock | First 2 MB, raw | `test.bin` through FAT | CRC-32 | 1 MB written | Read back |
+|---|---|---|---|---|---|
+| 20 MHz (3 runs) | 2.32 MB/s | 2.42 MB/s | right, 3 of 3 | 2.00 MB/s | the same |
+| 40 MHz (3 runs) | 4.34 MB/s | 4.72 MB/s | right, 3 of 3 | 3.58 MB/s | the same |
+
+- **The socket works**, reading and writing, at both speeds. The card
+  still mounts and reads correctly after the two write tests.
+- **4.7 MB/s at 40 MHz**, ten times the 0.46 MB/s that video at 60 frames
+  per second needs, and what the spec expected of one data line.
+- Without a card the check ends in `ESP_ERR_TIMEOUT` and the probe
+  carries on.
+- **Cards above 32 GB must be made FAT32** as long as the firmware uses
+  the prebuilt libraries; exFAT needs them built with it switched on.
+- Limits: one card, one board, 24 MB read and 2 MB written in all, rail
+  off (no fan, no LED data running next to it), and nothing read while
+  frames go out.
+- The board had restarted about 8 s before the first check (by its
+  uptime), while the card was being put in. Whether it was replugged or
+  the card's insertion reset it is not recorded.
 
 ## Open theories and next steps
 
@@ -928,6 +1047,18 @@ C. **Decide the fix.** If A and B hold, the PDB needs the shifter: a bodge
   and its strongest frequency, averaged over about a second
   (`src/spectrum.h`, with its own small FFT, checked by
   `test/test_pd.cpp`).
+
+  `c<MHz>` checks the microSD card at that bus clock (`c` alone: 20 MHz;
+  `c40`: high speed): it asks the card who it is, reads its first 2 MB
+  for the rate, mounts a FAT file system, lists up to eight names and
+  prints the size and CRC-32 of `test.bin`. It writes nothing. `C<MHz>`
+  does the same and then writes 1 MB to `probe.bin`, reads it back and
+  deletes it. The FAT library of this build has no exFAT, which cards
+  above 32 GB are sold with; `host/sdcard.py DEVICE` makes such a card
+  FAT32 on the PC (everything on it is lost), puts `test.bin` on it and
+  prints the CRC-32 to expect. It works through udisks, without root, and
+  needs `mkfs.vfat` (dosfstools) installed; it refuses anything but
+  unmounted, removable USB media (`sdcard.py check` runs that rule).
 
   For bring-up step 4, on cc:8c since 2026-12-19 16:40 (`src/led.h`, also
   checked by `test/test_pd.cpp`): all eight data lines are driven together
