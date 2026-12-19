@@ -18,8 +18,11 @@
 
 // Everything the probe prints goes to USB and to the one TCP client on port
 // 23, and commands come from either: on a PD charger the USB-C port carries
-// no data. The TCP side has no login. It can read the board and ask the
-// source for a fixed voltage of at most PD_MAX_MV, nothing else.
+// no data. The TCP side has no login: whoever reaches port 23 can read the
+// board, ask the source for a fixed voltage of at most PD_MAX_MV, and switch
+// the 5 V rail on within the limits of rail_ok(). A bench tool for a trusted
+// network.
+static void rail_off(const char *why);
 static WiFiServer server(23);
 static struct Console : Stream {
   WiFiClient net;
@@ -43,6 +46,7 @@ static void net_poll() {
   if (!up && WiFi.status() == WL_CONNECTED) {
     server.begin();
     ArduinoOTA.setPassword(OTA_PASS);
+    ArduinoOTA.onStart([] { rail_off("OTA update"); });  // nothing watches the rail during the upload
     ArduinoOTA.begin();
     up = true;
   }
@@ -213,7 +217,6 @@ static void reg_dump(Print &out, uint8_t addr) {
 }
 
 static const uint8_t PD = 0x52;
-static void rail_off(const char *why);
 
 // One AP33772S register of 1 or 2 bytes (little-endian), -1 on a bus error.
 static long pd_reg(uint8_t reg, int n) {
@@ -223,6 +226,9 @@ static long pd_reg(uint8_t reg, int n) {
 
 // The voltage last negotiated (VREQ, 50 mV per step), negative on a bus error.
 static long pd_contract_mv() { return pd_reg(0x14, 2) * 50; }
+
+// The current that goes with it (IREQ, 10 mA per step), negative on a bus error.
+static long pd_contract_ma() { return pd_reg(0x15, 2) * 10; }
 
 // The 13 source PDO words, SRCPDO 0x20.
 static bool pd_pdos(uint16_t w[13]) {
@@ -243,7 +249,7 @@ static void pd_report() {
   }
   con.printf("pd: STATUS %02lX OPMODE %02lX PDCONFIG %02lX PD_MSGRLT %02lX | VREQ %ld mV IREQ %ld mA"
              " | VOLTAGE %ld mV CURRENT %ld mA TEMP %ld C\n",
-             status, pd_reg(0x03, 1), pd_reg(0x05, 1), pd_reg(0x33, 1), pd_contract_mv(), pd_reg(0x15, 2) * 10,
+             status, pd_reg(0x03, 1), pd_reg(0x05, 1), pd_reg(0x33, 1), pd_contract_mv(), pd_contract_ma(),
              pd_reg(0x11, 2) * 80, pd_reg(0x12, 1) * 24, pd_reg(0x13, 1));
   for (int i = 1; i <= 13; i++) {
     Pdo p = pdo_decode(i, w[i - 1]);
@@ -294,13 +300,28 @@ static void pd_line() {
 // pull-down). 'e' turns it on for RAIL_HOLD_MS and has to be repeated to
 // keep it on, so a lost console or a crashed host turns it off; 'o' turns
 // it off. Every report checks rail_ok() and the INA226 and TMP102 reads,
-// and turns the rail off if one of them fails. The limits are for a first
-// power-up without a load: raise RAIL_MAX_A for the matrix.
+// and turns the rail off if one of them fails. The current limit boots at
+// 1 A, enough without a load; 'a<n>' raises it for the matrix.
 static const int BUCK_EN = 45;
 static const uint32_t RAIL_HOLD_MS = 30000;
-static const double RAIL_MAX_A = 1.0, RAIL_MAX_C = 70.0;
+static const double RAIL_MAX_C = 70.0;
+static double rail_max_a = 1.0;
 static uint32_t rail_until;  // millis() at which the rail goes off
 static bool rail_on;
+
+// The current limit in force: the one asked for, but no more than the
+// contract can feed at this moment.
+static double rail_limit_a(long contract_mv) { return min(rail_max_a, rail_budget_a(contract_mv, pd_contract_ma())); }
+
+// 'a<n>': set the rail current limit in whole amperes, for example a5.
+static void rail_set_limit(long amps) {
+  if (amps < 1) {
+    con.println("limit: refused, needs 1 A or more, for example a5");
+    return;
+  }
+  rail_max_a = amps;
+  con.printf("limit: requested %ld A, effective %.1f A\n", amps, rail_limit_a(pd_contract_mv()));
+}
 
 // Rail voltage and current from the INA226 (bus voltage 1.25 mV per step, the
 // 1 mOhm shunt 2.5 uV = 2.5 mA per step) and the two TMP102s (0x48 next to
@@ -331,7 +352,7 @@ static void rail_off(const char *why) {
 static void rail_enable() {
   double volts, amps, tmp[2];
   long contract = pd_contract_mv();
-  if (!rail_read(volts, amps, tmp) || !rail_ok(contract, amps, max(tmp[0], tmp[1]), RAIL_MAX_A, RAIL_MAX_C)) {
+  if (!rail_read(volts, amps, tmp) || !rail_ok(contract, amps, max(tmp[0], tmp[1]), rail_limit_a(contract), RAIL_MAX_C)) {
     con.printf("rail: not enabled (contract %ld mV, needs %ld or more; sensors must read and be in range)\n", contract,
                RAIL_MIN_CONTRACT_MV);
     return;
@@ -354,10 +375,13 @@ static void rail_line() {
     con.print(" | rail --");
     return;
   }
-  if (rail_on && !rail_ok(pd_contract_mv(), amps, max(tmp[0], tmp[1]), RAIL_MAX_A, RAIL_MAX_C))
+  long contract = pd_contract_mv();
+  double limit = rail_limit_a(contract);
+  if (rail_on && !rail_ok(contract, amps, max(tmp[0], tmp[1]), limit, RAIL_MAX_C))
     rail_off("contract below 9 V, current or temperature over the limit");
   if (rail_on && (int32_t)(rail_until - millis()) <= 0) rail_off("hold time over");
-  con.printf(" | rail %s %.2f V %.2f A, tmp102 %.1f %.1f C", rail_on ? "ON" : "off", volts, amps, tmp[0], tmp[1]);
+  con.printf(" | rail %s %.2f V %.2f A of %.1f A, tmp102 %.1f %.1f C", rail_on ? "ON" : "off", volts, amps, limit,
+             tmp[0], tmp[1]);
 }
 
 // A stuck AP33772S holds SDA low for 3.3 ms of every 6.4 ms. Waiting for the
@@ -473,7 +497,20 @@ static void mic_report() {
   con.printf(" | mic L %.1f dBFS, R |max| %ld", rms > 0 ? 20 * log10(rms / 8388608.0) : -999.0, (long)right_max);
 }
 
+// DATA1..DATA8 to the matrix connector. Each one feeds a 74AHCT1G125 input
+// that has no pull-down, so a floating line can make LEDs show garbage. The
+// probe sends no LED data: the lines are held low and the matrix stays dark.
+static const uint8_t LED_DATA[] = {4, 5, 6, 7, 15, 16, 17, 18};
+
 void setup() {
+  // A restart from software (OTA, a crash) does not reset the GPIOs, so the
+  // buck's enable could still be driven high from before, with nothing
+  // watching the rail.
+  rail_off("boot");
+  for (uint8_t pin : LED_DATA) {
+    pinMode(pin, OUTPUT);
+    digitalWrite(pin, LOW);
+  }
   Serial.setTxBufferSize(4096);  // the boot report is longer than the default buffer
   Serial.begin(115200);
   // Boot report is buffered: the host only reopens the CDC port ~2 s after reset.
@@ -514,6 +551,8 @@ void loop() {
     pd_report();
   } else if (cmd == 'r') {
     pd_request(con.parseInt());
+  } else if (cmd == 'a') {
+    rail_set_limit(con.parseInt());
   } else if (cmd == 'e') {
     rail_enable();
   } else if (cmd == 'o') {

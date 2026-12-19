@@ -30,11 +30,27 @@ inline bool pd_requestable(const Pdo &p) { return p.detected && !p.apdo && p.mv 
 // May the 5 V LED buck run? Only on a contract of 9 V or more (the LM5143
 // needs 9-28 V on VIN, docs/pdb-spec.md section 6), and only while the rail
 // current and the hotter of the two TMP102s stay within the limits given.
-// A failed read of the contract arrives as a negative voltage.
+// A failed read of the contract arrives as a negative voltage. A stuck
+// AP33772S disturbs the bus, and a read of all ones off such a bus would
+// pass as a 3277 V contract: nothing above PD_MAX_MV counts either.
 const long RAIL_MIN_CONTRACT_MV = 9000;
 
 inline bool rail_ok(long contract_mv, double amps, double celsius, double max_amps, double max_celsius) {
-  return contract_mv >= RAIL_MIN_CONTRACT_MV && amps <= max_amps && celsius <= max_celsius;
+  return contract_mv >= RAIL_MIN_CONTRACT_MV && contract_mv <= (long)PD_MAX_MV && amps <= max_amps &&
+         celsius <= max_celsius;
+}
+
+// The 5 V current a contract can feed: 90 % of its power, which leaves room
+// for the buck's losses and the MCU, and never more than the buck's 26 A
+// rating (docs/pdb-spec.md section 2). A failed read of either value arrives
+// negative and gives 0. Each is checked on its own: two negative values
+// would multiply to a positive budget.
+const double RAIL_RATED_A = 26.0;
+
+inline double rail_budget_a(long contract_mv, long contract_ma) {
+  if (contract_mv < 0 || contract_ma < 0) return 0;
+  double amps = 0.9 * contract_mv * contract_ma / 5e6;  // mV x mA = uW, over 5 V
+  return amps < RAIL_RATED_A ? amps : RAIL_RATED_A;
 }
 
 // Request word for a fixed PDO. VOLTAGE_SEL (bits 7:0) has no meaning there.

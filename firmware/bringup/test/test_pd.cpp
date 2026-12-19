@@ -1,6 +1,7 @@
 // Host check of src/pd.h:
 //   g++ -std=c++17 -Isrc -o /tmp/test_pd test/test_pd.cpp && /tmp/test_pd
 #include <cassert>
+#include <cmath>
 #include <cstdio>
 #include "pd.h"
 
@@ -42,8 +43,21 @@ int main() {
   assert(rail_ok(20000, 1.0, 70.0, 1.0, 70.0));
   assert(!rail_ok(5000, 0.0, 26.0, 1.0, 70.0));   // 5 V contract
   assert(!rail_ok(-50, 0.0, 26.0, 1.0, 70.0));    // AP33772S not answering
+  assert(!rail_ok(3276750, 0.0, 26.0, 1.0, 70.0));  // FFFF read off a disturbed bus
   assert(!rail_ok(20000, 1.1, 26.0, 1.0, 70.0));  // too much current
   assert(!rail_ok(20000, 0.0, 70.5, 1.0, 70.0));  // too hot
+
+  // What a contract can feed into the 5 V rail: 90 % of its power, and never
+  // more than the buck's 26 A. A register that could not be read arrives
+  // negative and gives 0, also when both are negative (a positive product).
+  assert(fabs(rail_budget_a(20000, 3000) - 10.8) < 1e-9);
+  assert(fabs(rail_budget_a(9000, 3000) - 4.86) < 1e-9);
+  assert(fabs(rail_budget_a(28000, 5000) - 25.2) < 1e-9);  // 140 W stays under the rating
+  assert(rail_budget_a(48000, 5000) == 26.0);              // 43.2 A, cut to the rating
+  assert(rail_budget_a(20000, 0) == 0);
+  assert(rail_budget_a(-50, 3000) == 0);   // VREQ not read
+  assert(rail_budget_a(20000, -10) == 0);  // IREQ not read
+  assert(rail_budget_a(-50, -10) == 0);
 
   puts("pd.h ok");
 }
