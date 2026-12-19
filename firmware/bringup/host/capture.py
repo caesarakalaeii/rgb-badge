@@ -17,6 +17,7 @@ import json, os, sys, time
 import scope
 
 while True:
+    scope.write(":RUN")  # a scope left in STOP does not arm (seen on 2026-12-19)
     scope.write(":TRIG:SWE SING")
     time.sleep(0.5)
     if "--force" in sys.argv:
