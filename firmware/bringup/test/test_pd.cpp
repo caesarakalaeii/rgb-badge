@@ -60,17 +60,32 @@ int main() {
   assert(rail_budget_a(20000, -10) == 0);  // IREQ not read
   assert(rail_budget_a(-50, -10) == 0);
 
-  // WS2812B bits as RMT symbols at 40 MHz (25 ns per tick): high first, then
-  // low, 1.25 us in all. A zero is 250 ns high, a one 875 ns.
-  assert(ws_symbol(false) == (10u | 1u << 15 | 40u << 16));
-  assert(ws_symbol(true) == (35u | 1u << 15 | 15u << 16));
+  // Eight lanes at once through an 8-bit parallel bus: every LED bit takes
+  // four bus bytes of 312.5 ns (3.2 MHz), with lane n on bus bit n-1. All
+  // lanes high, then the bit itself twice, then all low: a zero is 312 ns
+  // high, a one 937 ns, every bit 1.25 us.
+  static uint8_t grb[LANES][LANE_LEDS * 3], slots[LED_SLOT_BYTES];
+  assert(LED_SLOT_BYTES == 320 * 24 * 4 + LED_TAIL_BYTES);
+  lanes_encode(slots, grb);  // a dark frame
+  for (int i = 0; i < 320 * 24 * 4; i += 4)
+    assert(slots[i] == 0xFF && !slots[i + 1] && !slots[i + 2] && !slots[i + 3]);
+  for (int i = 320 * 24 * 4; i < LED_SLOT_BYTES; i++) assert(!slots[i]);  // the lines end low
 
-  // One LED's 24 symbols: green, red, blue, each top bit first.
-  uint32_t s[24];
-  ws_led(s, 0x80, 0x01, 0xFF);  // red, green, blue
-  assert(s[0] == ws_symbol(false) && s[7] == ws_symbol(true));   // green 0x01
-  assert(s[8] == ws_symbol(true) && s[9] == ws_symbol(false));   // red 0x80
-  assert(s[16] == ws_symbol(true) && s[23] == ws_symbol(true));  // blue 0xFF
+  // The top bit of the first byte goes out first: lane 3's first LED with
+  // 0x80 there sets bus bit 2 in the first LED bit only.
+  grb[2][0] = 0x80;
+  // The last bit out is the bottom bit of the last byte: lane 8's last LED.
+  grb[7][LANE_LEDS * 3 - 1] = 0x01;
+  lanes_encode(slots, grb);
+  assert(slots[0] == 0xFF && slots[1] == 0x04 && slots[2] == 0x04 && slots[3] == 0x00);
+  assert(slots[4] == 0xFF && slots[5] == 0x00);
+  const uint8_t *last = slots + 320 * 24 * 4 - 4;
+  assert(last[0] == 0xFF && last[1] == 0x80 && last[2] == 0x80 && last[3] == 0x00);
+
+  // A lane's LEDs take green, red, blue; white at a level is the same byte
+  // three times, so lane_white() needs no order.
+  lane_white(grb[0], 7);
+  assert(grb[0][0] == 7 && grb[0][LANE_LEDS * 3 - 1] == 7);
 
   // What a lane of 320 LEDs is expected to draw on top of its idle current
   // when all show white at a level: 5.85 mA per colour at full level, as
@@ -78,6 +93,9 @@ int main() {
   assert(lane_amps(0) == 0);
   assert(fabs(lane_amps(255) - 5.616) < 1e-9);
   assert(fabs(lane_amps(64) - 1.4095) < 1e-3);
+  const int some[LANES] = {16, 0, 0, 0, 0, 0, 0, 64}, none[LANES] = {};
+  assert(fabs(lanes_amps(some) - lane_amps(16) - lane_amps(64)) < 1e-9);
+  assert(lanes_amps(none) == 0);
 
   puts("pd.h and led.h ok");
 }

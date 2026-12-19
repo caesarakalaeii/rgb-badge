@@ -9,6 +9,9 @@
 #include <math.h>
 #include <WiFi.h>
 #include <ArduinoOTA.h>
+#include <esp_heap_caps.h>
+#include <esp_lcd_io_i80.h>
+#include <esp_lcd_panel_io.h>
 #include "led.h"
 #include "pd.h"
 // Git-ignored. Three lines: #define WIFI_SSID "...", WIFI_PASS "...", OTA_PASS "...".
@@ -309,7 +312,7 @@ static const double RAIL_MAX_C = 70.0;
 static double rail_max_a = 1.0;
 static uint32_t rail_until;  // millis() at which the rail goes off
 static bool rail_on;
-static int lane_level;  // what lane 1 of the matrix shows, 0 = dark (see lane_white())
+static int lane_level[LANES];  // the white level each lane of the matrix shows, 0 = dark (see leds_show())
 
 // The current limit in force: the one asked for, but no more than the
 // contract can feed at this moment.
@@ -348,7 +351,7 @@ static void rail_off(const char *why) {
   pinMode(BUCK_EN, INPUT);
   if (rail_on) con.printf("\nrail OFF: %s\n", why);
   rail_on = false;
-  lane_level = 0;  // unpowered LEDs forget
+  memset(lane_level, 0, sizeof lane_level);  // unpowered LEDs forget
 }
 
 // 'e'. Refuses unless rail_ok() holds with the rail still off.
@@ -502,66 +505,136 @@ static void mic_report() {
 
 // DATA1..DATA8 to the matrix connector. Each one feeds a 74AHCT1G125 input
 // that has no pull-down, so a floating line can make LEDs show garbage. The
-// lines are held low; only DATA1 carries data, and only on 'w' and 'k'.
+// lines are held low until the first frame goes out ('w', 'l', 'k').
 static const uint8_t LED_DATA[] = {4, 5, 6, 7, 15, 16, 17, 18};
 
-// Bring-up step 4, first part: lane 1 (DATA1, the top eight rows) shows
-// white at a level, or a short bar runs down it. The LEDs keep what they
-// were sent, so a frame goes out once. Only with the rail on: a data line
-// driven high into the unpowered matrix would feed its buffer through the
-// input.
-static rmt_data_t lane_sym[LANE_LEDS * 24];
+// Bring-up step 4: all eight lanes at once through the LCD_CAM peripheral,
+// used as an 8-bit parallel bus with DMA (the framework's i80 LCD driver).
+// The driver insists on a pin each for the bus's write clock and its D/C
+// line, which the LEDs have no use for. Both are given GPIO8, the one pin
+// the board leaves unrouted for this; the clock, connected last, is what
+// comes out there. A command of -1 makes the driver send the data alone.
+//
+// The LEDs keep what they were sent, so a frame goes out once. Only with
+// the rail on: a data line driven high into the unpowered matrix would feed
+// its buffer through the input. The bus is set up at the first frame, not
+// at boot, so a failure there cannot keep the board from starting.
+static uint8_t led_grb[LANES][LANE_LEDS * 3];
+static uint8_t *led_slots;  // the frame as bus bytes, in DMA-capable memory
+static esp_lcd_panel_io_handle_t led_io;
+static volatile bool led_busy;
 
-// LEDs outside first..first+count keep what the buffer holds for them.
-static void lane_fill(int first, int count, uint8_t level) {
-  uint32_t s[24];
-  ws_led(s, level, level, level);
-  for (int i = first; i < first + count; i++)
-    for (int j = 0; j < 24; j++) lane_sym[i * 24 + j].val = s[j];
+static bool leds_done(esp_lcd_panel_io_handle_t, esp_lcd_panel_io_event_data_t *, void *) {
+  led_busy = false;
+  return false;
 }
 
-static void lane_send() {
-  if (!rmtWrite(LED_DATA[0], lane_sym, LANE_LEDS * 24, 100)) con.println("lane: RMT write FAILED");  // 9.6 ms of data
-  delayMicroseconds(300);  // the LEDs latch after more than 200 us of low
+static bool leds_begin() {
+  if (led_io) return true;
+  if (!led_slots) led_slots = (uint8_t *)heap_caps_aligned_calloc(64, 1, LED_SLOT_BYTES, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+  esp_lcd_i80_bus_config_t bus = {};
+  bus.dc_gpio_num = 8;
+  bus.wr_gpio_num = 8;
+  bus.clk_src = LCD_CLK_SRC_DEFAULT;
+  for (int lane = 0; lane < LANES; lane++) bus.data_gpio_nums[lane] = LED_DATA[lane];
+  bus.bus_width = 8;
+  bus.max_transfer_bytes = LED_SLOT_BYTES;
+  bus.dma_burst_size = 64;
+  esp_lcd_panel_io_i80_config_t io = {};
+  io.cs_gpio_num = -1;
+  io.pclk_hz = LED_SLOT_HZ;
+  io.trans_queue_depth = 1;
+  io.on_color_trans_done = leds_done;
+  io.lcd_cmd_bits = 8;
+  io.lcd_param_bits = 8;
+  esp_lcd_i80_bus_handle_t handle;
+  esp_err_t e = led_slots ? esp_lcd_new_i80_bus(&bus, &handle) : ESP_ERR_NO_MEM;
+  if (e == ESP_OK) e = esp_lcd_new_panel_io_i80(handle, &io, &led_io);
+  if (e != ESP_OK) {
+    led_io = nullptr;
+    con.printf("leds: LCD_CAM set-up FAILED: %s\n", esp_err_to_name(e));
+  }
+  return e == ESP_OK;
 }
 
-// 'w<n>': the whole lane white at level n of 255, for example w16; w0 is
-// dark. Refused if the current now, less what the lane takes at its present
-// level, plus what it is expected to take at the new one, is over the limit
-// in force. rail_line() still checks what really flows.
-static void lane_white(long level) {
+// Sends led_grb. 9.6 ms of data; returns when it is out.
+static bool leds_send() {
+  if (!leds_begin()) return false;
+  lanes_encode(led_slots, led_grb);
+  led_busy = true;
+  esp_err_t e = esp_lcd_panel_io_tx_color(led_io, -1, led_slots, LED_SLOT_BYTES);
+  for (uint32_t t0 = millis(); e == ESP_OK && led_busy && millis() - t0 < 100;) delay(1);
+  if (e != ESP_OK || led_busy) con.printf("leds: frame FAILED: %s\n", e != ESP_OK ? esp_err_to_name(e) : "not sent in 100 ms");
+  return e == ESP_OK && !led_busy;
+}
+
+// Each lane white at its level of 0-255. Refused if the current now, less
+// what the lanes take at their present levels, plus what they are expected
+// to take at the new ones, is over the limit in force. rail_line() still
+// checks what really flows.
+static void leds_show(const int level[LANES]) {
   double volts, amps, tmp[2];
-  if (!rail_on || level < 0 || level > 255 || !rail_read(volts, amps, tmp)) {
-    con.println("lane: refused, needs the rail on and a level of 0 to 255, for example w16");
+  if (!rail_on || !rail_read(volts, amps, tmp)) {
+    con.println("leds: refused, the rail is off");
     return;
   }
-  double expected = amps - lane_amps(lane_level) + lane_amps(level), limit = rail_limit_a(pd_contract_mv());
+  double expected = amps - lanes_amps(lane_level) + lanes_amps(level), limit = rail_limit_a(pd_contract_mv());
   if (expected > limit) {
-    con.printf("lane: refused, level %ld is expected to take %.2f A of %.1f A\n", level, expected, limit);
+    con.printf("leds: refused, expected to take %.2f A of %.1f A\n", expected, limit);
     return;
   }
-  lane_fill(0, LANE_LEDS, level);
-  lane_send();
-  lane_level = level;
-  con.printf("lane: white at level %ld, expected %.2f A of %.1f A\n", level, expected, limit);
+  for (int lane = 0; lane < LANES; lane++) lane_white(led_grb[lane], level[lane]);
+  if (!leds_send()) return;
+  memcpy(lane_level, level, sizeof lane_level);
+  con.printf("leds: sent, expected %.2f A of %.1f A\n", expected, limit);
 }
 
-// 'k': a bar of four LEDs runs down the lane, from the first LED to the
-// last, in under two seconds, and leaves the lane dark. A break in the chain
-// or a bad data edge shows as a bar that stops, jumps or changes colour.
-static void lane_chase() {
-  if (!rail_on) {
-    con.println("lane: refused, the rail is off");
+// 'w<n>': all eight lanes white at level n of 255, for example w8; w0 is dark.
+static void leds_white(long level) {
+  if (level < 0 || level > 255) {
+    con.println("leds: refused, needs a level of 0 to 255, for example w8");
     return;
   }
-  for (int at = 0; at <= LANE_LEDS; at += 4) {
-    lane_fill(0, LANE_LEDS, 0);
-    if (at < LANE_LEDS) lane_fill(at, 4, 32);
-    lane_send();
-    delay(10);
+  int levels[LANES];
+  for (int &l : levels) l = level;
+  leds_show(levels);
+}
+
+// 'l<n>': lane n of 1-8 alone, white at level 16, the others dark. Lane 1
+// is the top eight rows, lane 8 the bottom eight.
+static void leds_lane(long lane) {
+  if (lane < 1 || lane > LANES) {
+    con.println("leds: refused, needs a lane of 1 to 8, for example l3");
+    return;
   }
-  lane_level = 0;
-  con.println("lane: bar sent down the lane, now dark");
+  int levels[LANES] = {};
+  levels[lane - 1] = 16;
+  leds_show(levels);
+}
+
+// 'k': a bar of four LEDs runs down all eight lanes together, from the
+// first LED to the last, at 60 frames a second, and leaves the matrix dark.
+// A break in a chain or a bad data edge shows as a bar that stops, jumps or
+// changes colour. Prints the frame rate reached.
+static void leds_chase() {
+  if (!rail_on) {
+    con.println("leds: refused, the rail is off");
+    return;
+  }
+  int frames = 0;
+  uint32_t t0 = micros();
+  for (int at = 0; at <= LANE_LEDS; at += 4, frames++) {
+    for (int lane = 0; lane < LANES; lane++) {
+      lane_white(led_grb[lane], 0);
+      if (at < LANE_LEDS) memset(led_grb[lane] + at * 3, 32, 4 * 3);
+    }
+    if (!leds_send()) return;
+    while (micros() - t0 < (frames + 1) * 16667u) {}
+  }
+  uint32_t us = micros() - t0;
+  memset(lane_level, 0, sizeof lane_level);
+  con.printf("leds: bar sent down all lanes, %d frames in %lu ms, %.1f per second; now dark\n", frames, us / 1000,
+             frames * 1e6 / us);
 }
 
 void setup() {
@@ -577,9 +650,6 @@ void setup() {
   Serial.begin(115200);
   // Boot report is buffered: the host only reopens the CDC port ~2 s after reset.
   StreamString boot;
-  // DATA1 goes to the RMT peripheral, which idles low like the other lines.
-  if (!rmtInit(LED_DATA[0], RMT_TX_MODE, RMT_MEM_NUM_BLOCKS_4, WS_TICK_HZ) || !rmtSetEOT(LED_DATA[0], 0))
-    boot.println("lane: RMT init FAILED");
   Wire.begin(1, 2, 400000);
   boot.print("boot scan:");
   scan(boot);
@@ -621,9 +691,11 @@ void loop() {
   } else if (cmd == 'e') {
     rail_enable();
   } else if (cmd == 'w') {
-    lane_white(con.parseInt());
+    leds_white(con.parseInt());
+  } else if (cmd == 'l') {
+    leds_lane(con.parseInt());
   } else if (cmd == 'k') {
-    lane_chase();
+    leds_chase();
   } else if (cmd == 'o') {
     rail_off("command");
   } else if (cmd > 0 && strchr("1234q", cmd)) {
@@ -636,7 +708,8 @@ void loop() {
   mic_report();
   pd_line();
   rail_line();
-  con.printf(" | lane %d", lane_level);
+  con.print(" | lanes");
+  for (int level : lane_level) con.printf(" %d", level);
   if (WiFi.status() == WL_CONNECTED)
     con.printf(" | wifi %s %s %d dBm", WiFi.macAddress().c_str(), WiFi.localIP().toString().c_str(), WiFi.RSSI());
   con.printf(" | errs nack-addr %lu nack-data %lu other %lu timeout %lu short %lu"
