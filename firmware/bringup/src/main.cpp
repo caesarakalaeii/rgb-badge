@@ -12,6 +12,14 @@
 #include <esp_heap_caps.h>
 #include <esp_lcd_io_i80.h>
 #include <esp_lcd_panel_io.h>
+#include <driver/sdmmc_host.h>
+#include <sdmmc_cmd.h>
+#include <esp_vfs_fat.h>
+#include <esp_rom_crc.h>
+#include <esp_random.h>
+#include <dirent.h>
+#include <fcntl.h>
+#include <unistd.h>
 #include "led.h"
 #include "pd.h"
 #include "spectrum.h"
@@ -531,6 +539,106 @@ static void mic_spectrum() {
   con.printf(" | all %.1f, strongest at %.0f Hz\n", 10 * log10(all + 1e-20), spectrum_peak_hz(acc));
 }
 
+// 'c<MHz>' and 'C<MHz>': the microSD card. 1-bit SD mode on CLK 12, CMD 11,
+// D0 13, with 10k pull-ups on the board; no card detect. At the given bus
+// clock (0 = 20 MHz, the default speed; 40 = high speed) the probe asks the
+// card who it is and reads its first 2 MB for the rate. Then it mounts a FAT
+// file system, lists a few names and reads /test.bin, printing its CRC-32
+// (the same as Python's zlib.crc32) to compare with what host/sdcard.py put
+// there. 'C' also writes 1 MB to /probe.bin, reads it back and deletes it;
+// 'c' writes nothing. The FAT library of this build has no exFAT, which is
+// what cards above 32 GB are sold with. Blocks for a few seconds.
+static const int SD_CHUNK = 32768;
+alignas(4) static uint8_t sd_buf[SD_CHUNK];  // static, so in internal RAM, which the driver's DMA needs
+
+// Reads a file to its end: its size, CRC-32 and the time the reads took.
+static bool sd_file_crc(const char *path, uint32_t *crc, size_t *bytes, uint32_t *us) {
+  int fd = open(path, O_RDONLY);
+  if (fd < 0) return false;
+  *crc = *bytes = *us = 0;
+  ssize_t n;
+  do {
+    uint32_t t0 = micros();
+    n = read(fd, sd_buf, SD_CHUNK);
+    *us += micros() - t0;
+    if (n > 0) {
+      *crc = esp_rom_crc32_le(*crc, sd_buf, n);
+      *bytes += n;
+    }
+  } while (n > 0);
+  close(fd);
+  return n == 0;
+}
+
+static void sd_write_test() {
+  const char *path = "/sd/probe.bin";
+  const int chunks = 32;  // 1 MB
+  uint32_t sent = 0, got, us = 0, read_us;
+  size_t bytes;
+  int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+  bool ok = fd >= 0;
+  for (int i = 0; ok && i < chunks; i++) {
+    esp_fill_random(sd_buf, SD_CHUNK);
+    sent = esp_rom_crc32_le(sent, sd_buf, SD_CHUNK);
+    uint32_t t0 = micros();
+    ok = write(fd, sd_buf, SD_CHUNK) == SD_CHUNK;
+    us += micros() - t0;
+  }
+  if (fd >= 0) ok = close(fd) == 0 && ok;
+  bool same = ok && sd_file_crc(path, &got, &bytes, &read_us) && got == sent && bytes == (size_t)chunks * SD_CHUNK;
+  unlink(path);
+  if (!ok) con.println("sd: writing probe.bin FAILED");
+  else con.printf("sd: wrote 1 MB at %.2f MB/s, read back %s\n", (double)chunks * SD_CHUNK / us, same ? "the same" : "DIFFERENT");
+}
+
+static void sd_check(long mhz, bool write_too) {
+  sdmmc_host_t host = SDMMC_HOST_DEFAULT();
+  host.max_freq_khz = mhz > 0 ? mhz * 1000 : SDMMC_FREQ_DEFAULT;
+  sdmmc_slot_config_t slot = SDMMC_SLOT_CONFIG_DEFAULT();
+  slot.clk = GPIO_NUM_12;
+  slot.cmd = GPIO_NUM_11;
+  slot.d0 = GPIO_NUM_13;
+  slot.d1 = slot.d2 = slot.d3 = GPIO_NUM_NC;
+  slot.width = 1;
+  sdmmc_card_t card;
+  esp_err_t e = sdmmc_host_init();
+  if (e == ESP_OK) e = sdmmc_host_init_slot(host.slot, &slot);
+  if (e == ESP_OK) e = sdmmc_card_init(&host, &card);
+  if (e == ESP_OK) {
+    con.printf("sd: card %.8s, %.1f GB, clock %d kHz of %d asked for\n", card.cid.name,
+               (double)card.csd.capacity * card.csd.sector_size / 1e9, card.real_freq_khz, host.max_freq_khz);
+    const int sectors = SD_CHUNK / card.csd.sector_size, chunks = 64;  // 2 MB
+    uint32_t t0 = micros();
+    for (int i = 0; e == ESP_OK && i < chunks; i++) e = sdmmc_read_sectors(&card, sd_buf, i * sectors, sectors);
+    if (e == ESP_OK) con.printf("sd: first 2 MB read at %.2f MB/s\n", (double)chunks * SD_CHUNK / (micros() - t0));
+  }
+  sdmmc_host_deinit();
+  sdmmc_card_t *mounted = NULL;
+  if (e != ESP_OK) {
+    con.printf("sd: card FAILED: %s\n", esp_err_to_name(e));
+  } else {
+    esp_vfs_fat_sdmmc_mount_config_t mount = VFS_FAT_MOUNT_DEFAULT_CONFIG();  // does not format
+    e = esp_vfs_fat_sdmmc_mount("/sd", &host, &slot, &mount, &mounted);
+    if (e != ESP_OK) con.printf("sd: no FAT file system: %s\n", esp_err_to_name(e));
+  }
+  if (e == ESP_OK) {
+    con.print("sd: FAT mounted:");
+    DIR *dir = opendir("/sd");
+    struct dirent *entry;
+    for (int i = 0; dir && i < 8 && (entry = readdir(dir)); i++) con.printf(" %s", entry->d_name);
+    if (dir) closedir(dir);
+    con.println();
+    uint32_t crc, us;
+    size_t bytes;
+    if (sd_file_crc("/sd/test.bin", &crc, &bytes, &us))
+      con.printf("sd: test.bin %u bytes, CRC-32 %08lX, read at %.2f MB/s\n", (unsigned)bytes, (unsigned long)crc, (double)bytes / us);
+    else
+      con.println("sd: test.bin missing or unreadable");
+    if (write_too) sd_write_test();
+    esp_vfs_fat_sdcard_unmount("/sd", mounted);
+  }
+}
+
 // DATA1..DATA8 to the matrix connector. Each one feeds a 74AHCT1G125 input
 // that has no pull-down, so a floating line can make LEDs show garbage. The
 // lines are held low until the first frame goes out ('w', 'l', 'k').
@@ -720,6 +828,8 @@ void loop() {
     rail_enable();
   } else if (cmd == 's') {
     mic_spectrum();
+  } else if (cmd == 'c' || cmd == 'C') {
+    sd_check(con.parseInt(), cmd == 'C');
   } else if (cmd == 'w') {
     leds_white(con.parseInt());
   } else if (cmd == 'l') {
