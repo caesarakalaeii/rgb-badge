@@ -46,26 +46,18 @@ constexpr float FLAP_LIME[3] = {9, 16, 0}, FLAP_STEEL[3] = {3, 4, 7}, FLAP_SHINE
                 FLAP_MOUTH[3] = {6, 7, 10}, FLAP_STEAM[3] = {3, 3, 4}, FLAP_GOO[3] = {1, 4, 0};
 constexpr uint8_t FLAP_TEXT[3] = {9, 16, 0}, FLAP_GREY[3] = {5, 5, 5}, FLAP_AMBER[3] = {16, 7, 0};
 
-// Adds a colour times `a` (how much of the LED is covered, times LIGHT) to the LED at (x, y) of the wide picture.
-inline void flap_add(BadgeGrb grb, int x, int y, const float rgb[3], float a) {
-  if (x < 0 || x >= WIDE_W || y < 0 || y >= WIDE_H || a <= 0) return;
-  uint8_t *led = led_pixel(grb, LED_W - 1 - y, x);  // as badge_set_wide; green, red, blue
-  const int from[3] = {1, 0, 2};
-  for (int c = 0; c < 3; c++) led[c] = (uint8_t)fminf(LED_MAX_LEVEL, led[c] + rgb[from[c]] * a + 0.5f);
-}
-
 // A rectangle from (x0, y0) to (x1, y1): LEDs on its edges get the part they cover, so it moves smoothly.
 inline void flap_rect(BadgeGrb grb, float x0, float y0, float x1, float y1, const float rgb[3], float light) {
   for (int y = (int)floorf(fmaxf(y0, -1)); y < fminf(y1, WIDE_H); y++)
     for (int x = (int)floorf(fmaxf(x0, -1)); x < fminf(x1, WIDE_W); x++)
-      flap_add(grb, x, y, rgb, light * (fminf(x1, x + 1) - fmaxf(x0, x)) * (fminf(y1, y + 1) - fmaxf(y0, y)));
+      badge_add_wide(grb, x, y, rgb, light * (fminf(x1, x + 1) - fmaxf(x0, x)) * (fminf(y1, y + 1) - fmaxf(y0, y)));
 }
 
 // A disc with a soft edge.
 inline void flap_disc(BadgeGrb grb, float cx, float cy, float r, const float rgb[3], float light) {
   for (int y = (int)floorf(cy - r); y < cy + r; y++)
     for (int x = (int)floorf(cx - r); x < cx + r; x++)
-      flap_add(grb, x, y, rgb, light * fminf(1, fmaxf(0, r + 0.5f - hypotf(x + 0.5f - cx, y + 0.5f - cy))));
+      badge_add_wide(grb, x, y, rgb, light * fminf(1, fmaxf(0, r + 0.5f - hypotf(x + 0.5f - cx, y + 0.5f - cy))));
 }
 
 // The droplet: a glow, a fading trail behind it and a bright core.
@@ -190,7 +182,7 @@ inline void flap_app_frame(void *state, BadgeFrame &f, BadgeGrb grb) {
   }
   memset(grb, 0, sizeof(BadgeGrb));
   // The vat of goo along the bottom, rippling.
-  for (int x = 0; x < WIDE_W; x++) flap_add(grb, x, WIDE_H - 1, FLAP_GOO, f.light * (1 + 0.6f * sinf(x * 0.7f + a.t * 3)));
+  for (int x = 0; x < WIDE_W; x++) badge_add_wide(grb, x, WIDE_H - 1, FLAP_GOO, f.light * (1 + 0.6f * sinf(x * 0.7f + a.t * 3)));
   if (a.mode == FLAP_PLAY) flap_draw_play(a, f.light, grb);
   else flap_draw_menu(a, f, grb);
 }

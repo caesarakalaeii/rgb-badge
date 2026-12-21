@@ -49,13 +49,8 @@ constexpr float JUMP_LIME[3] = {9, 16, 0}, JUMP_STEEL[3] = {3, 4, 7}, JUMP_CAP[3
                 JUMP_STEAM[3] = {4, 5, 6}, JUMP_WALL[3] = {1, 1, 1};
 constexpr uint8_t JUMP_TEXT[3] = {9, 16, 0}, JUMP_GREY[3] = {5, 5, 5}, JUMP_AMBER[3] = {16, 7, 0};
 
-// Adds a colour times `a` (how much of the LED is covered, times LIGHT) to the LED at (x, y). x wraps round like the playfield.
-inline void jump_add(BadgeGrb grb, int x, int y, const float rgb[3], float a) {
-  if (y < 0 || y >= LED_H || a <= 0) return;
-  uint8_t *led = led_pixel(grb, (x % LED_W + LED_W) % LED_W, y);  // green, red, blue
-  const int from[3] = {1, 0, 2};
-  for (int c = 0; c < 3; c++) led[c] = (uint8_t)fminf(LED_MAX_LEVEL, led[c] + rgb[from[c]] * a + 0.5f);
-}
+// badge_add(), with x wrapping round like the playfield.
+inline void jump_add(BadgeGrb grb, int x, int y, const float rgb[3], float a) { badge_add(grb, (x % LED_W + LED_W) % LED_W, y, rgb, a); }
 
 // A rectangle from (x0, y0) to (x1, y1) in LEDs: LEDs on its edges get the part they cover, so it moves smoothly.
 inline void jump_rect(BadgeGrb grb, float x0, float y0, float x1, float y1, const float rgb[3], float light) {
