@@ -68,6 +68,15 @@ cad/fab/*.zip
 !cad/pdb/fab/*.csv
 cad/pdb/fab/*.zip
 
+# Sliced print jobs, printer-specific (cad/enclosure/orca/ makes them)
+cad/enclosure/gcode/
+# Written by cad/enclosure/enclosure.py and export_boards.py (fan.step is a source)
+cad/enclosure/*.stl
+cad/enclosure/*.step
+!cad/enclosure/fan.step
+cad/enclosure/*.zip
+cad/enclosure/*.log
+
 # Scope captures and board logs from the bring-up host tools
 firmware/bringup/host/captures/
 
