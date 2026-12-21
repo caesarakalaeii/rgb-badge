@@ -21,6 +21,28 @@ const int LED_SLOTS_PER_BIT = 4;
 const int LED_TAIL_BYTES = 64;
 const int LED_SLOT_BYTES = LANE_LEDS * 24 * LED_SLOTS_PER_BIT + LED_TAIL_BYTES;
 
+// The matrix seen from the front: 40 LEDs wide and 64 high, (0, 0) top left.
+// Lane 1 is the top eight rows, lane 8 the bottom eight. A lane snakes: left
+// to right on even rows, right to left on odd ones.
+const int LED_W = 40, LED_H = LANES * LANE_LEDS / LED_W;
+
+// The three bytes (green, red, blue) of the LED at (x, y) in a frame.
+inline uint8_t *led_pixel(uint8_t grb[LANES][LANE_LEDS * 3], int x, int y) {
+  const int rows = LANE_LEDS / LED_W;
+  return grb[y / rows] + ((y % rows) * LED_W + (y % 2 ? LED_W - 1 - x : x)) * 3;
+}
+
+// The brightest a picture may make a colour, of 255. More is blinding at
+// arm's length (the white load steps go higher on purpose).
+const uint8_t LED_MAX_LEVEL = 16;
+
+// Sets the LED at (x, y) to red, green, blue, each cut down to LED_MAX_LEVEL.
+inline void led_set(uint8_t grb[LANES][LANE_LEDS * 3], int x, int y, const uint8_t rgb[3]) {
+  uint8_t *led = led_pixel(grb, x, y);
+  const int from[3] = {1, 0, 2};
+  for (int c = 0; c < 3; c++) led[c] = rgb[from[c]] < LED_MAX_LEVEL ? rgb[from[c]] : LED_MAX_LEVEL;
+}
+
 // The bus bytes for one frame. grb[lane] holds that lane's LEDs in sending
 // order: green, red, blue for each, top bit first.
 inline void lanes_encode(uint8_t *out, const uint8_t grb[LANES][LANE_LEDS * 3]) {

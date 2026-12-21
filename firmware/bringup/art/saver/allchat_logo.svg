@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="240" height="240">
+  <!-- All-Chat's mark as InfinityLogo.tsx draws it (all-chat frontend/src/components/InfinityLogo.tsx):
+       the chat bubble at 7 % white, and the infinity in a box 0.67 by 0.39 of the size, centred and
+       raised by a tenth of its height. The strokes carry the static gradient of frontend/src/app/icon.svg;
+       on the site a four-colour snake runs along the infinity instead (purple, red, green, cyan). -->
+  <defs>
+    <linearGradient id="ac" x1="2" y1="0" x2="22" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#9146FF"/>
+      <stop offset=".38" stop-color="#FF0000"/>
+      <stop offset=".7" stop-color="#53FC18"/>
+      <stop offset="1" stop-color="#69C9D0"/>
+    </linearGradient>
+  </defs>
+  <path fill-rule="evenodd" clip-rule="evenodd" d="M4.84836 2.771C7.18302 2.42773 9.57113 2.25 12.0003 2.25C14.4292 2.25 16.8171 2.4277 19.1516 2.77091C21.1299 3.06177 22.5 4.79445 22.5 6.74056V12.7595C22.5 14.7056 21.1299 16.4382 19.1516 16.7291C17.2123 17.0142 15.2361 17.1851 13.2302 17.2348C13.1266 17.2374 13.0318 17.2788 12.9638 17.3468L8.78033 21.5303C8.56583 21.7448 8.24324 21.809 7.96299 21.6929C7.68273 21.5768 7.5 21.3033 7.5 21V17.045C6.60901 16.9634 5.72491 16.8579 4.84836 16.729C2.87004 16.4381 1.5 14.7054 1.5 12.7593V6.74064C1.5 4.79455 2.87004 3.06188 4.84836 2.771Z" fill="rgba(255,255,255,0.07)" stroke="rgba(255,255,255,0.10)" stroke-width="0.5"/>
+  <svg x="3.96" y="6.384" width="16.08" height="9.36" viewBox="0 0 24 14" fill="none">
+    <path id="inf" d="M6 10c5 0 7-8 12-8a4 4 0 0 1 0 8c-5 0-7-8-12-8a4 4 0 1 0 0 8" stroke="url(#ac)" stroke-width="2.5" stroke-linecap="round"/>
+  </svg>
+</svg>

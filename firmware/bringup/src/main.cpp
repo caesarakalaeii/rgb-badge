@@ -20,12 +20,14 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <unistd.h>
+#include <Preferences.h>
+#include "badge.h"
 #include "led.h"
 #include "pd.h"
 #include "spectrum.h"
 // Git-ignored. Three lines: #define WIFI_SSID "...", WIFI_PASS "...", OTA_PASS "...".
-// Without the file the probe builds without Wi-Fi.
-#if __has_include("wifi_secret.h")
+// Without the file, and always in the BADGE build, the probe builds without Wi-Fi.
+#if __has_include("wifi_secret.h") && !defined(BADGE)
 #include "wifi_secret.h"
 #endif
 
@@ -321,6 +323,9 @@ static const double RAIL_MAX_C = 70.0;
 static double rail_max_a = 1.0;
 static uint32_t rail_until;  // millis() at which the rail goes off
 static bool rail_on;
+static Badge ui;   // the badge's mode (see ui_frame())
+static bool ui_on; // it runs in place of the report
+static bool ui_auto = true;  // the BADGE build keeps trying to start it, until 'o' or a picture
 static int lane_level[LANES];  // the white level each lane of the matrix shows, 0 = dark (see leds_show())
 
 // The current limit in force: the one asked for, but no more than the
@@ -359,7 +364,8 @@ static void rail_off(const char *why) {
   digitalWrite(BUCK_EN, LOW);
   pinMode(BUCK_EN, INPUT);
   if (rail_on) con.printf("\nrail OFF: %s\n", why);
-  rail_on = false;
+  rail_on = ui_on = false;
+  badge_end(ui);
   memset(lane_level, 0, sizeof lane_level);  // unpowered LEDs forget
 }
 
@@ -382,19 +388,29 @@ static void rail_enable() {
   con.printf("rail ON at a %ld mV contract: %.2f V %.2f A after 100 ms\n", contract, volts, amps);
 }
 
-// The rail's part of the report line, and its watchdog.
-static void rail_line() {
-  double volts, amps, tmp[2];
+// The rail's watchdog: reads its sensors and switches it off if one cannot
+// be read, the contract, the current or a temperature is out of bounds, or
+// the hold time is over. False if the sensors could not be read.
+static bool rail_watch(double &volts, double &amps, double tmp[2], double &limit) {
   if (!rail_read(volts, amps, tmp)) {
     rail_off("INA226 or TMP102 read failed");
-    con.print(" | rail --");
-    return;
+    return false;
   }
   long contract = pd_contract_mv();
-  double limit = rail_limit_a(contract);
+  limit = rail_limit_a(contract);
   if (rail_on && !rail_ok(contract, amps, max(tmp[0], tmp[1]), limit, RAIL_MAX_C))
     rail_off("contract below 9 V, current or temperature over the limit");
   if (rail_on && (int32_t)(rail_until - millis()) <= 0) rail_off("hold time over");
+  return true;
+}
+
+// The rail's part of the report line.
+static void rail_line() {
+  double volts, amps, tmp[2], limit;
+  if (!rail_watch(volts, amps, tmp, limit)) {
+    con.print(" | rail --");
+    return;
+  }
   con.printf(" | rail %s %.2f V %.2f A of %.1f A, tmp102 %.1f %.1f C", rail_on ? "ON" : "off", volts, amps, limit,
              tmp[0], tmp[1]);
 }
@@ -549,7 +565,7 @@ static void mic_spectrum() {
 // 'c' writes nothing. The FAT library of this build has no exFAT, which is
 // what cards above 32 GB are sold with. Blocks for a few seconds.
 static const int SD_CHUNK = 32768;
-alignas(4) static uint8_t sd_buf[SD_CHUNK];  // static, so in internal RAM, which the driver's DMA needs
+static uint8_t *sd_buf;  // for the time of a check, in internal RAM, which the driver's DMA needs
 
 // Reads a file to its end: its size, CRC-32 and the time the reads took.
 static bool sd_file_crc(const char *path, uint32_t *crc, size_t *bytes, uint32_t *us) {
@@ -591,15 +607,45 @@ static void sd_write_test() {
   else con.printf("sd: wrote 1 MB at %.2f MB/s, read back %s\n", (double)chunks * SD_CHUNK / us, same ? "the same" : "DIFFERENT");
 }
 
-static void sd_check(long mhz, bool write_too) {
-  sdmmc_host_t host = SDMMC_HOST_DEFAULT();
-  host.max_freq_khz = mhz > 0 ? mhz * 1000 : SDMMC_FREQ_DEFAULT;
+// The microSD socket: 1-bit SDMMC.
+static sdmmc_slot_config_t sd_slot() {
   sdmmc_slot_config_t slot = SDMMC_SLOT_CONFIG_DEFAULT();
   slot.clk = GPIO_NUM_12;
   slot.cmd = GPIO_NUM_11;
   slot.d0 = GPIO_NUM_13;
   slot.d1 = slot.d2 = slot.d3 = GPIO_NUM_NC;
   slot.width = 1;
+  return slot;
+}
+
+static sdmmc_card_t *sd_card;  // mounted at /sd for good by badge_sd_mount()
+
+// The card's FAT at /sd, for Doom's WAD (doom/doomgeneric_badge.c): mounted at
+// the first call and kept, at 40 MHz (4.7 MB/s, docs/pdb-bringup-u2.md). 0 if there is none.
+extern "C" int badge_sd_mount() {
+  if (sd_card) return 1;
+  sdmmc_host_t host = SDMMC_HOST_DEFAULT();
+  host.max_freq_khz = SDMMC_FREQ_HIGHSPEED;
+  sdmmc_slot_config_t slot = sd_slot();
+  esp_vfs_fat_sdmmc_mount_config_t mount = VFS_FAT_MOUNT_DEFAULT_CONFIG();  // does not format
+  esp_err_t e = esp_vfs_fat_sdmmc_mount("/sd", &host, &slot, &mount, &sd_card);
+  if (e != ESP_OK) con.printf("sd: no FAT file system for Doom: %s\n", esp_err_to_name(e)), sd_card = NULL;
+  return sd_card != NULL;
+}
+
+static void sd_check(long mhz, bool write_too) {
+  if (sd_card) {  // its checks would take the bus from under the mounted card
+    con.println("sd: in use by Doom until the next reset");
+    return;
+  }
+  sdmmc_host_t host = SDMMC_HOST_DEFAULT();
+  host.max_freq_khz = mhz > 0 ? mhz * 1000 : SDMMC_FREQ_DEFAULT;
+  sdmmc_slot_config_t slot = sd_slot();
+  sd_buf = (uint8_t *)heap_caps_malloc(SD_CHUNK, MALLOC_CAP_DMA);
+  if (!sd_buf) {
+    con.println("sd: no memory for the buffer");
+    return;
+  }
   sdmmc_card_t card;
   esp_err_t e = sdmmc_host_init();
   if (e == ESP_OK) e = sdmmc_host_init_slot(host.slot, &slot);
@@ -637,6 +683,7 @@ static void sd_check(long mhz, bool write_too) {
     if (write_too) sd_write_test();
     esp_vfs_fat_sdcard_unmount("/sd", mounted);
   }
+  free(sd_buf);
 }
 
 // DATA1..DATA8 to the matrix connector. Each one feeds a 74AHCT1G125 input
@@ -693,16 +740,27 @@ static bool leds_begin() {
   return e == ESP_OK;
 }
 
-// Sends led_grb. 9.6 ms of data; returns when it is out.
-static bool leds_send() {
+// Starts sending led_grb: 9.6 ms of data, which go out on their own. led_grb
+// may be changed meanwhile.
+static bool leds_start() {
   if (!leds_begin()) return false;
   lanes_encode(led_slots, led_grb);
   led_busy = true;
   esp_err_t e = esp_lcd_panel_io_tx_color(led_io, -1, led_slots, LED_SLOT_BYTES);
-  for (uint32_t t0 = millis(); e == ESP_OK && led_busy && millis() - t0 < 100;) delay(1);
-  if (e != ESP_OK || led_busy) con.printf("leds: frame FAILED: %s\n", e != ESP_OK ? esp_err_to_name(e) : "not sent in 100 ms");
-  return e == ESP_OK && !led_busy;
+  if (e == ESP_OK) return true;
+  led_busy = false;
+  con.printf("leds: frame FAILED: %s\n", esp_err_to_name(e));
+  return false;
 }
+
+// Returns when the frame that leds_start() began is out.
+static bool leds_wait() {
+  for (uint32_t t0 = millis(); led_busy && millis() - t0 < 100;) delay(1);
+  if (led_busy) con.println("leds: frame FAILED: not sent in 100 ms");
+  return !led_busy;
+}
+
+static bool leds_send() { return leds_start() && leds_wait(); }
 
 // Each lane white at its level of 0-255. Refused if the current now, less
 // what the lanes take at their present levels, plus what they are expected
@@ -773,6 +831,174 @@ static void leds_chase() {
              frames * 1e6 / us);
 }
 
+// 'i' and then 7680 bytes: a picture from host/show.py, 40 by 64 LEDs, row
+// by row from the top left, red, green and blue of each. It stays until the
+// next frame or until the rail goes off, and ends the badge's mode. No colour is
+// shown above LED_MAX_LEVEL.
+static void leds_image() {
+  double lit = 0;
+  for (int y = 0; y < LED_H; y++) {
+    uint8_t row[LED_W * 3];
+    if (con.readBytes(row, sizeof row) != sizeof row) {
+      con.println("image: FAILED, the data stopped early");
+      return;
+    }
+    for (int x = 0; x < LED_W; x++) {
+      led_set(led_grb, x, y, row + x * 3);
+      for (int c = 0; c < 3; c++) lit += led_pixel(led_grb, x, y)[c];
+    }
+  }
+  double volts, amps, tmp[2];
+  if (!rail_on || !rail_read(volts, amps, tmp)) {
+    con.println("image: refused, the rail is off");
+    return;
+  }
+  // As if nothing were lit now: errs on the safe side.
+  double expected = amps + lit * LED_MA_PER_COLOUR / 255 / 1000, limit = rail_limit_a(pd_contract_mv());
+  if (expected > limit) {
+    con.printf("image: refused, expected to take %.2f A of %.1f A\n", expected, limit);
+    return;
+  }
+  ui_on = ui_auto = false;  // and the BADGE build does not start it again over the picture
+  badge_end(ui);
+  memset(lane_level, 0, sizeof lane_level);
+  if (leds_send()) con.printf("image: shown, its LEDs take %.2f A\n", lit * LED_MA_PER_COLOUR / 255 / 1000);
+}
+
+// The badge's mode (src/badge.h): the menu and its apps (src/apps.h), 60
+// frames a second, until 'o' or anything else switches the
+// rail off. In an app the three buttons are the app's, and the middle one
+// held for 5 s opens the menu; there the top and bottom buttons move and
+// the middle one chooses. 'u' starts it with the app chosen last, 'm' with
+// the mascot, 'f' with the fluid; 'b<n>' sets the brightness step (1 to 8,
+// 4 as tuned), 'g<n>' the mascot's gamma in tenths (16 = 1.6). The app,
+// brightness, sound setting and best scores are kept in NVS. It keeps the rail's hold
+// time from running out, checks the rail four times a second and prints a
+// line every second. The BADGE build starts it on its own (badge_power()).
+static const uint8_t BUTTONS[3] = {0, 47, 48};  // SW1 (also BOOT), SW2, SW3, top to bottom; to ground when pressed
+// The accelerometer's x and y against the matrix's, x to the right and y
+// down as seen from the front. It reads +1 g on the axis that points up,
+// and its +x points to the left edge and its +y to the top edge (measured
+// 2026-12-19), so gravity on the matrix is just its x and y.
+static const float MATRIX_ACC_X = 1, MATRIX_ACC_Y = 1;
+static Preferences settings;
+static BadgeSettings ui_saved;
+
+// Memory for the apps: in internal RAM if asked and if that leaves enough
+// for the frame's DMA buffer (30 kB, taken at the first frame) and Wi-Fi,
+// else in PSRAM. The BADGE build has no Wi-Fi, but Doom's engine (69 kB):
+// with the probe's reserve the fluid would land in PSRAM.
+#ifdef BADGE
+static const size_t FAST_RESERVE = 40000;
+#else
+static const size_t FAST_RESERVE = 70000;
+#endif
+void *badge_alloc(size_t bytes, bool fast) {
+  void *p = fast && heap_caps_get_free_size(MALLOC_CAP_INTERNAL) > bytes + FAST_RESERVE ? heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL) : nullptr;
+  return p ? p : heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM);
+}
+void badge_free(void *p) { heap_caps_free(p); }
+
+// app: an index into BADGE_APPS, or -1 for the one chosen last.
+static void ui_start(int app) {
+  ui_auto = true;
+  rail_enable();
+  double volts, amps, tmp[2];
+  if (!rail_on || !rail_read(volts, amps, tmp)) return;
+  double limit = rail_limit_a(pd_contract_mv());
+  if (amps + badge_max_amps() > limit) {  // as if nothing were lit now: errs on the safe side
+    con.printf("badge: refused, could take %.2f A of %.1f A\n", amps + badge_max_amps(), limit);
+    rail_off("badge refused");  // else the BADGE build's retries would keep it on, dark
+    return;
+  }
+  if (app >= 0) ui.set.app = app;
+  if (!badge_begin(ui, esp_random())) con.println("badge: no memory for the app, the menu is open");
+  memset(lane_level, 0, sizeof lane_level);
+  memset(led_grb, 0, sizeof led_grb);
+  ui_on = true;
+  con.printf("badge: on, %s, light %d, sound %s, %u kB internal RAM left; 'o' ends\n", BADGE_APPS[ui.set.app].name,
+             ui.set.brightness, ui.set.sound ? "on" : "off", (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1000));
+}
+
+// One frame. The frame drawn last time goes out while the next one is drawn.
+static void ui_frame() {
+  static uint32_t frames, draw_us, since, next, last;
+  static float imu[6] = {0, 0, 0, 0, 1, 0}, samples[SPEC_N];
+  if (!leds_start()) return rail_off("badge: no frame");
+  uint8_t b[12];
+  if (!rd(IMU, 0x22, b, 12))  // gyroscope, 8.75 mdps per step at 250 dps, then accelerometer, 0.061 mg; else: as it was
+    for (int i = 0; i < 6; i++) imu[i] = (int16_t)(b[2 * i + 1] << 8 | b[2 * i]) * (i < 3 ? 8.75e-3f : 0.061e-3f);
+  size_t got = 0;
+  i2s_channel_read(mic, mic_buf, sizeof mic_buf, &got, 0);  // what has come in since the last frame
+  // The IMU's x and y point the other way from the matrix's (see MATRIX_ACC_X), so
+  // turning about them is the other way round; its z is the matrix's. The
+  // accelerometer reads up, not down: that cancels for x and y, and flips z (it
+  // reads -0.98 g lying face up, when gravity points out of the back).
+  BadgeInput in = {0, {MATRIX_ACC_X * imu[3], MATRIX_ACC_Y * imu[4], -imu[5]}, {-MATRIX_ACC_X * imu[0], -MATRIX_ACC_Y * imu[1], imu[2]},
+                   samples, (int)(got / 8), 0, esp_random()};
+  for (int i = 0; i < in.sound_n; i++) samples[i] = (mic_buf[2 * i] >> 8) / 8388608.0f;
+  for (int i = 0; i < 3; i++) in.buttons |= !digitalRead(BUTTONS[i]) << i;
+  uint32_t t0 = micros();
+  in.dt = (t0 - last) * 1e-6f;  // badge_frame() keeps it within reason
+  last = t0;
+  badge_frame(ui, in, led_grb);
+  draw_us += micros() - t0;
+  if (!leds_wait()) return rail_off("badge: no frame");
+  rail_until = millis() + RAIL_HOLD_MS;
+  if (!ui.menu && memcmp(&ui.set, &ui_saved, sizeof ui_saved)) {  // chosen, not while still choosing
+    if (!settings.putBytes("set", &ui.set, sizeof ui.set)) con.println("badge: settings NOT saved");
+    ui_saved = ui.set;  // tried once per change, so a failing store is not written 60 times a second
+  }
+  if (++frames % 15 == 0) {
+    double volts, amps, tmp[2], limit;
+    if (rail_watch(volts, amps, tmp, limit) && frames % 60 == 0) {
+      con.printf("badge: %s%s, acc %+.2f %+.2f %+.2f g, gyro %+.0f %+.0f %+.0f dps", ui.menu ? "menu over " : "", BADGE_APPS[ui.set.app].name,
+                 in.acc[0], in.acc[1], in.acc[2], in.gyro[0], in.gyro[1], in.gyro[2]);
+      con.printf(", light %d, drawn in %.1f ms, %.1f frames/s | rail %s %.2f V %.2f A of %.1f A, tmp102 %.1f %.1f C\n", ui.set.brightness,
+                 draw_us / 60e3, 60e6 / (micros() - since), rail_on ? "ON" : "off", volts, amps, limit, tmp[0], tmp[1]);
+    }
+    if (frames % 60 == 0) draw_us = 0, since = micros();
+  }
+  while ((int32_t)(micros() - next) < 0) {}
+  next = micros() + 16667;
+}
+
+#ifdef BADGE
+// The BADGE build is the badge itself: no Wi-Fi, so no console on port 23
+// and no OTA (USB only). At boot, and every BADGE_RETRY_MS while the rail
+// is off (a source plugged in late, a fault that has cleared), it asks the
+// source for its highest fixed contract up to BADGE_PD_MAX_MV, allows the
+// rail BADGE_RAIL_A and starts the badge's mode (docs/adr/0008).
+static const uint32_t BADGE_PD_MAX_MV = 20000;  // the highest contract run so far (2026-12-17); 28 V awaits a 240 W cable
+static const double BADGE_RAIL_A = 6;           // the idle matrix (1.45 A), the fan and badge_max_amps() (2.8 A), with room
+static const uint32_t BADGE_RETRY_MS = 10000;
+
+static void badge_power() {
+  uint16_t w[13];
+  int best = 0;
+  uint32_t best_mv = 0;
+  bool read = pd_pdos(w);
+  for (int i = 1; i <= 13 && read; i++) {
+    Pdo p = pdo_decode(i, w[i - 1]);
+    if (pd_requestable(p) && p.mv <= BADGE_PD_MAX_MV && p.mv > best_mv) best = i, best_mv = p.mv;
+  }
+  if (best_mv < RAIL_MIN_CONTRACT_MV) {
+    con.println("badge: no contract of 9 V or more on offer (or U2 does not answer)");
+    return;
+  }
+  if (pd_contract_mv() != (long)best_mv) pd_request(best);
+  // Until the source delivers it, measured (VOLTAGE, 80 mV per step), not just negotiated: the buck needs 9 V.
+  for (uint32_t t0 = millis(); (pd_contract_mv() < RAIL_MIN_CONTRACT_MV || pd_reg(0x11, 2) * 80 < RAIL_MIN_CONTRACT_MV) && millis() - t0 < 2000;)
+    delay(50);
+  if (pd_reg(0x11, 2) * 80 < RAIL_MIN_CONTRACT_MV) {
+    con.printf("badge: VBUS %ld mV after asking for %lu mV\n", pd_reg(0x11, 2) * 80, (unsigned long)best_mv);
+    return;
+  }
+  rail_max_a = BADGE_RAIL_A;
+  ui_start(-1);
+}
+#endif
+
 void setup() {
   // A restart from software (OTA, a crash) does not reset the GPIOs, so the
   // buck's enable could still be driven high from before, with nothing
@@ -799,6 +1025,10 @@ void setup() {
   reg_dump(boot, 0x52);
   reg_dump(boot, 0x70);
   imu_config(boot);
+  for (uint8_t pin : BUTTONS) pinMode(pin, INPUT_PULLUP);
+  settings.begin("badge");
+  if (settings.getBytes("set", &ui.set, sizeof ui.set) != sizeof ui.set) ui.set = BADGE_DEFAULTS;
+  ui_saved = ui.set;
 #ifdef WIFI_SSID
   WiFi.begin(WIFI_SSID, WIFI_PASS);
 #endif
@@ -810,11 +1040,17 @@ void setup() {
   int32_t junk[1024];
   size_t got;
   for (int i = 0; i < 8; i++) i2s_channel_read(mic, junk, sizeof junk, &got, portMAX_DELAY);  // mic start-up
+#ifdef BADGE
+  enableLoopWDT();  // a loop that hangs for 5 s resets the board, which switches the rail off: nothing else would watch it
+#endif
 }
 
 void loop() {
   net_poll();
   int cmd = con.read();
+#ifdef BADGE
+  if (cmd > 0) disableLoopWDT();  // some bench commands block for seconds (d, q, c)
+#endif
   if (cmd == 'd') {
     full_dump(0x52);
     full_dump(0x70);
@@ -836,11 +1072,37 @@ void loop() {
     leds_lane(con.parseInt());
   } else if (cmd == 'k') {
     leds_chase();
+  } else if (cmd == 'u') {
+    ui_start(-1);
+  } else if (cmd == 'm') {
+    ui_start(badge_app_index("MASCOT"));
+  } else if (cmd == 'f') {
+    ui_start(badge_app_index("FLUID"));
+  } else if (cmd == 'i') {
+    leds_image();
+  } else if (cmd == 'b') {
+    ui.set.brightness = constrain(con.parseInt(), 1, BADGE_LEVELS);
+    con.printf("badge: light %d of %d\n", ui.set.brightness, BADGE_LEVELS);
+  } else if (cmd == 'g') {
+    mascot_gamma = constrain(con.parseInt() / 10.0f, 1.0f, 3.0f);
+    con.printf("badge: mascot gamma %.1f\n", mascot_gamma);
   } else if (cmd == 'o') {
+    ui_auto = false;
     rail_off("command");
   } else if (cmd > 0 && strchr("1234q", cmd)) {
     bus_experiment(cmd);
   }
+#ifdef BADGE
+  if (cmd > 0) enableLoopWDT();
+#endif
+#ifdef BADGE
+  static uint32_t retry_at;
+  if (!ui_on && ui_auto && (int32_t)(millis() - retry_at) >= 0) {
+    retry_at = millis() + BADGE_RETRY_MS;
+    badge_power();
+  }
+#endif
+  if (ui_on) return ui_frame();
   con.printf("t=%6lums", millis());
   scan(con);
   idle_bus_report();
@@ -850,8 +1112,10 @@ void loop() {
   rail_line();
   con.print(" | lanes");
   for (int level : lane_level) con.printf(" %d", level);
+#ifdef WIFI_SSID
   if (WiFi.status() == WL_CONNECTED)
     con.printf(" | wifi %s %s %d dBm", WiFi.macAddress().c_str(), WiFi.localIP().toString().c_str(), WiFi.RSSI());
+#endif
   con.printf(" | errs nack-addr %lu nack-data %lu other %lu timeout %lu short %lu"
                 ", imu frames %lu, known-register readback %lu/%lu bad\n",
                 err_count[2], err_count[3], err_count[4], err_count[5], err_count[6], imu_frames, known_bad,

@@ -1,0 +1,242 @@
+// The screen saver: All-Chat's mark, the 40C3 logo and Caesar's Twitch emotes, with a few words
+// between them, and the LEDs of one picture flying as a swirl of particles into the next. Top and
+// bottom go to the scene before and after, middle pauses on the scene shown. The pictures are
+// made by host/saver_art.py from art/saver/ (art/saver/SOURCE.md says where they come from).
+#pragma once
+#include <algorithm>
+#include "badge_app.h"
+#include "saver_art.h"
+
+constexpr int SAVER_MAX = 2048;                  // LEDs a scene lights at most
+constexpr float SAVER_MORPH_S = 2.4f;            // the swirl from one scene to the next
+constexpr float SAVER_SKIP_S = 1.2f;             // ... when a button asked for it
+constexpr float SAVER_STAGGER = 0.45f;           // the share of a swirl over which the particles set off, round the turn
+constexpr int SAVER_WEDGES = 24;                 // slices of a turn that particles keep to (saver_order)
+constexpr int SAVER_TRAIL = 180;                 // of 256: what is left of an LED's light a frame later (a trail)
+constexpr float SAVER_SWIRL = 1.3f;              // radians the swarm turns at most on the way
+constexpr float SAVER_SNAKE_S = 6;               // once around All-Chat's infinity, as on allch.at
+constexpr float SAVER_PIECE = 0.55f / 4;         // each of the snake's colours: a quarter of 55 % of the path
+constexpr float SAVER_SHINE_S = 7, SAVER_SHINE_AT = 1.2f;  // a band of light sweeps the picture now and then
+
+struct SaverScene {
+  const SaverArt *art;  // a picture, centred across, its top at art_y; or none
+  int art_y;
+  const char *lines[5];  // words, centred, the first at text_y and each 8 lower; null after the last
+  int text_y;
+  const uint8_t *colour;  // of the words, in sixteenths of a level
+  float hold_s;         // how long the scene is held
+};
+
+const uint8_t SAVER_WHITE[3] = {96, 96, 112}, SAVER_LIME[3] = {96, 176, 0};  // the menu's lime, dimmer
+const SaverScene SAVER_SCENES[] = {
+    {&SAVER_ALLCHAT, 9, {"ALLCH.AT"}, 51, SAVER_WHITE, 6},
+    {nullptr, 0, {"ONE", "OVERLAY.", "EVERY", "PLATFORM."}, 18, SAVER_WHITE, 4},  // All-Chat's motto
+    {&SAVER_LOGO40C3, 6, {}, 0, nullptr, 6},
+    {nullptr, 0, {"40C3", "", "MODEL_", "CITIZENS"}, 18, SAVER_GREEN, 4},           // its motto, as in its logo
+};
+// Then every emote in saver_art.h, with Caesar's site under it.
+constexpr int SAVER_FIXED = sizeof SAVER_SCENES / sizeof *SAVER_SCENES, SAVER_SCENE_COUNT = SAVER_FIXED + SAVER_EMOTE_COUNT;
+inline SaverScene saver_scene(int i) {
+  if (i < SAVER_FIXED) return SAVER_SCENES[i];
+  const SaverArt *e = SAVER_EMOTES[i - SAVER_FIXED];
+  return {e, (52 - e->h) / 2, {"CAES.AR"}, 53, SAVER_LIME, 4};
+}
+
+// An LED of a scene: where, its colour in sixteenths of a level, and how far along All-Chat's
+// infinity it lies (255: not on it), as in saver_art.h; and its place in the scene (saver_order).
+struct SaverPoint {
+  uint8_t x, y, rgb[3], along;
+  uint16_t order;
+};
+
+struct SaverApp {
+  SaverPoint pts[2][SAVER_MAX];  // the scene left and the scene coming (or held)
+  int n[2];
+  int wedge[2][SAVER_WEDGES + 1];  // where each slice of the turn begins in pts (saver_order)
+  int from;                      // which of pts is the scene left
+  int scene;                     // the scene coming or held
+  float morph, morph_s;          // 0 to 1 through the swirl, and how long it takes; 1 once held
+  float time, left_time;         // in the scene coming or held; in the scene left when it was left
+  float waited;                  // held so far, not counting a pause
+  float turn;                    // this swirl's way round: +1 or -1
+  bool paused;
+  uint16_t sum[LED_H][LED_W][3];  // the swirl's light, in sixteenths of a level
+};
+
+// The 3 by 5 font, with the underscore of 40C3's "MODEL_".
+inline uint16_t saver_glyph(char c) { return c == '_' ? 07 : badge_glyph(c); }
+
+// Where a point lies around the matrix's middle: which of SAVER_WEDGES slices of a turn (times 128),
+// then how far out. The scenes are kept in this order, so that a particle flies to the same part of
+// the next scene, from the inside to the inside and the outside to the outside.
+inline uint16_t saver_order(int x, int y) {
+  int dx = 2 * x - (LED_W - 1), dy = 2 * y - (LED_H - 1), far = abs(dx) + abs(dy);  // odd, so never both 0
+  float t = (float)dy / far;                                                         // an angle, 0 to 4 for a turn but cheaper
+  float angle = dx >= 0 ? (dy >= 0 ? t : 4 + t) : 2 - t;
+  return (int)(angle * SAVER_WEDGES / 4) << 7 | far;
+}
+
+// A scene's LEDs into pts, in saver_order, and where each slice begins; returns how many.
+inline int saver_build(SaverPoint *pts, int wedge[SAVER_WEDGES + 1], const SaverScene &s) {
+  int n = 0;
+  if (s.art)
+    for (int i = 0; i < s.art->n && n < SAVER_MAX; i++) {
+      const uint8_t *l = s.art->leds + 6 * i;
+      int x = l[0] + (LED_W - s.art->w) / 2, y = l[1] + s.art_y;
+      pts[n++] = {(uint8_t)x, (uint8_t)y, {l[2], l[3], l[4]}, l[5], saver_order(x, y)};
+    }
+  for (int k = 0; k < 5 && s.lines[k]; k++)
+    for (int i = 0, x0 = (LED_W - badge_text_width(s.lines[k])) / 2; s.lines[k][i]; i++)
+      for (int b = 0; b < 15; b++)
+        if (saver_glyph(s.lines[k][i]) >> (14 - b) & 1 && n < SAVER_MAX) {
+          int x = x0 + 4 * i + b % 3, y = s.text_y + 8 * k + b / 3;
+          pts[n++] = {(uint8_t)x, (uint8_t)y, {s.colour[0], s.colour[1], s.colour[2]}, 255, saver_order(x, y)};
+        }
+  std::sort(pts, pts + n, [](const SaverPoint &a, const SaverPoint &b) { return a.order < b.order; });
+  for (int k = 0, i = 0; k <= SAVER_WEDGES; k++) {
+    while (i < n && pts[i].order >> 7 < k) i++;
+    wedge[k] = i;
+  }
+  return n;
+}
+
+// What moves in a scene at a time: the head of All-Chat's snake (0 to 1 along its infinity) and the
+// band of shine (where x + y / 2 is that).
+struct SaverLook {
+  float head, band;
+};
+inline SaverLook saver_look(float t) { return {fmodf(t / SAVER_SNAKE_S, 1), (fmodf(t, SAVER_SHINE_S) - SAVER_SHINE_AT) * 60 - 10}; }
+
+// A point's colour, in sixteenths of a level: the snake's on the infinity, as it runs; elsewhere the
+// picture's own, the shine passing over it.
+inline void saver_colour(const SaverPoint &p, const SaverLook &look, float out[3]) {
+  if (p.along < 255) {
+    float w = look.head + SAVER_PIECE - p.along / 255.0f + 1;
+    int k = (int)((w - (int)w) / SAVER_PIECE);
+    const uint8_t *c = k < 4 ? SAVER_SNAKE[k] : SAVER_TRACK;
+    for (int i = 0; i < 3; i++) out[i] = c[i] * (p.rgb[0] / 255.0f);
+    return;
+  }
+  float shine = 1 + 0.6f * fmaxf(0, 1 - fabsf(look.band - (p.x + 0.5f * p.y)) / 4);
+  for (int i = 0; i < 3; i++) out[i] = p.rgb[i] * shine;
+}
+
+inline uint8_t saver_level(float sixteenths) {
+  int v = (int)(sixteenths / 16 + 0.5f);
+  return v > LED_MAX_LEVEL ? LED_MAX_LEVEL : v;
+}
+
+// An LED at least as bright as rgb: what is left of the last frame (its trail) or the new light.
+inline void saver_put(BadgeGrb grb, int x, int y, const uint8_t rgb[3]) {
+  const uint8_t *was = led_pixel(grb, x, y);
+  uint8_t c[3] = {was[1] > rgb[0] ? was[1] : rgb[0], was[0] > rgb[1] ? was[0] : rgb[1], was[2] > rgb[2] ? was[2] : rgb[2]};
+  led_set(grb, x, y, c);
+}
+
+inline void saver_go(SaverApp &a, int scene, float seconds) {
+  a.from ^= 1;  // the scene coming (or held) is now the one left
+  a.left_time = a.time;
+  a.scene = (scene + SAVER_SCENE_COUNT) % SAVER_SCENE_COUNT;
+  a.n[a.from ^ 1] = saver_build(a.pts[a.from ^ 1], a.wedge[a.from ^ 1], saver_scene(a.scene));
+  a.morph = 0, a.morph_s = seconds, a.time = 0, a.waited = 0, a.turn = -a.turn;
+}
+
+inline void saver_app_start(void *state, uint32_t) {
+  SaverApp &a = *(SaverApp *)state;
+  a.turn = 1;
+  saver_go(a, 0, SAVER_MORPH_S);  // out of nothing: the scene left has no points
+}
+
+// A particle's light spread over the four LEDs around where it is.
+inline void saver_splat(SaverApp &a, float x, float y, const float c[3]) {
+  int x0 = (int)floorf(x), y0 = (int)floorf(y);
+  float fx = x - x0, fy = y - y0;
+  for (int k = 0; k < 4; k++) {
+    int px = x0 + (k & 1), py = y0 + (k >> 1);
+    if (px < 0 || px >= LED_W || py < 0 || py >= LED_H) continue;
+    float w = (k & 1 ? fx : 1 - fx) * (k >> 1 ? fy : 1 - fy);
+    for (int i = 0; i < 3; i++) {
+      int v = a.sum[py][px][i] + (int)(c[i] * w + 0.5f);
+      a.sum[py][px][i] = v > 65535 ? 65535 : v;
+    }
+  }
+}
+
+// A particle from point pa of the scene left to pb of the one coming (either may be none: the
+// middle, dark), setting off at `leave` of the swirl; drawn into sum. `own_a` and `own_b` say whether
+// the points are the particle's own or shared with others, from which it fades in or out on the way.
+inline void saver_particle(SaverApp &a, const SaverPoint *pa, bool own_a, const SaverPoint *pb, bool own_b, float leave,
+                           const SaverLook looks[2], float light) {
+  const float cx = (LED_W - 1) / 2.0f, cy = (LED_H - 1) / 2.0f;
+  float p = (a.morph - SAVER_STAGGER * leave) / (1 - SAVER_STAGGER);
+  p = p < 0 ? 0 : p > 1 ? 1 : p;
+  float e = p * p * (3 - 2 * p), mid = 4 * e * (1 - e);
+  float alpha = (pa && own_a ? 1 - e : 0) + (pb && own_b ? e : 0);
+  if (alpha <= 0) return;
+  float ca[3] = {0, 0, 0}, cb[3] = {0, 0, 0};
+  if (pa) saver_colour(*pa, looks[0], ca);
+  if (pb) saver_colour(*pb, looks[1], cb);
+  float ax = pa ? pa->x - cx : 0, ay = pa ? pa->y - cy : 0, bx = pb ? pb->x - cx : 0, by = pb ? pb->y - cy : 0;
+  float x = ax + (bx - ax) * e, y = ay + (by - ay) * e;
+  float f = a.turn * SAVER_SWIRL * mid, f2 = f * f;  // turned about the middle by f: sine and cosine, a few terms
+  float co = 1 - f2 / 2 + f2 * f2 / 24, si = f * (1 - f2 / 6 + f2 * f2 / 120);
+  float c[3];
+  for (int k = 0; k < 3; k++) c[k] = (ca[k] + (cb[k] - ca[k]) * e) * alpha * light;
+  saver_splat(a, cx + x * co - y * si, cy + x * si + y * co, c);
+}
+
+// The swirl, slice by slice of the turn: in a slice with nA points in the scene left and nB in the
+// one coming, particle j of N = max(nA, nB) flies from point j * nA / N to point j * nB / N, the
+// inner ones to the inner ones. They set off one slice after the other, a little at random.
+inline void saver_swirl(SaverApp &a, float light) {
+  const SaverPoint *A = a.pts[a.from], *B = a.pts[a.from ^ 1];
+  const int *wa = a.wedge[a.from], *wb = a.wedge[a.from ^ 1];
+  const SaverLook looks[2] = {saver_look(a.left_time), saver_look(0)};  // the scene left as it was left; the next as it will begin
+  memset(a.sum, 0, sizeof a.sum);
+  for (int k = 0; k < SAVER_WEDGES; k++) {
+    int na = wa[k + 1] - wa[k], nb = wb[k + 1] - wb[k], n = na > nb ? na : nb;
+    for (int j = 0; j < n; j++) {
+      uint32_t h = (k << 12 | j) * 2654435761u;
+      int ia = j * na / n, ib = j * nb / n;
+      saver_particle(a, na ? A + wa[k] + ia : nullptr, j == 0 || (j - 1) * na / n != ia,
+                     nb ? B + wb[k] + ib : nullptr, j == 0 || (j - 1) * nb / n != ib,
+                     0.8f * (k + (float)j / n) / SAVER_WEDGES + 0.2f * (h >> 24) / 255.0f, looks, light);
+    }
+  }
+}
+
+inline void saver_app_frame(void *state, BadgeFrame &f, BadgeGrb grb) {
+  SaverApp &a = *(SaverApp *)state;
+  if (f.pressed & BADGE_MIDDLE) a.paused = !a.paused;
+  if (f.pressed & BADGE_TOP) saver_go(a, a.scene - 1, SAVER_SKIP_S);
+  if (f.pressed & BADGE_BOTTOM) saver_go(a, a.scene + 1, SAVER_SKIP_S);
+  if (a.morph >= 1 && !a.paused && a.waited > saver_scene(a.scene).hold_s) saver_go(a, a.scene + 1, SAVER_MORPH_S);
+  for (int lane = 0; lane < LANES; lane++)  // the last frame fades: what moves leaves a short trail
+    for (int i = 0; i < LANE_LEDS * 3; i++) grb[lane][i] = grb[lane][i] * SAVER_TRAIL >> 8;
+  if (a.morph < 1 && (a.morph += f.dt / a.morph_s) >= 1) a.morph = 1, a.time = 0;
+  if (a.morph < 1) {
+    saver_swirl(a, f.light);
+    for (int y = 0; y < LED_H; y++)
+      for (int x = 0; x < LED_W; x++) {
+        uint8_t c[3] = {saver_level(a.sum[y][x][0]), saver_level(a.sum[y][x][1]), saver_level(a.sum[y][x][2])};
+        saver_put(grb, x, y, c);
+      }
+  } else {
+    a.time += f.dt;
+    if (!a.paused) a.waited += f.dt;
+    const SaverPoint *B = a.pts[a.from ^ 1];
+    SaverLook look = saver_look(a.time);
+    for (int i = 0; i < a.n[a.from ^ 1]; i++) {
+      float c[3];
+      saver_colour(B[i], look, c);
+      uint8_t l[3] = {saver_level(c[0] * f.light), saver_level(c[1] * f.light), saver_level(c[2] * f.light)};
+      saver_put(grb, B[i].x, B[i].y, l);
+    }
+  }
+  if (a.paused) {  // two dim bars in the top right corner
+    static const uint8_t GREY[3] = {2, 2, 2};
+    for (int y = 1; y < 4; y++) led_set(grb, LED_W - 4, y, GREY), led_set(grb, LED_W - 2, y, GREY);
+  }
+}
+
+constexpr BadgeApp APP_SAVER = {"SAVER", BADGE_SHOW, sizeof(SaverApp), true, saver_app_start, saver_app_frame};
