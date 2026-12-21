@@ -305,7 +305,7 @@ int main() {
   {
     static Badge b;
     static uint8_t out[LANES][LANE_LEDS * 3];
-    BadgeInput in = {1 / 60.0f, {0, 1, 0}, {0, 0, 0}, nullptr, 0, 0, 1};
+    BadgeInput in = {1 / 60.0f, {0, 1, 0}, {0, 0, 0}, nullptr, 0, 0, 1, nullptr};
     const int MASCOT = badge_app_index("MASCOT"), FLUID = badge_app_index("FLUID");
     assert(MASCOT >= 0 && FLUID >= 0);
     auto run = [&](uint8_t buttons, int frames) {  // buttons held for some frames, then let go for one
@@ -447,7 +447,7 @@ int main() {
       badge_end(b);
       assert(badge_blocks == 0);
     }
-    in = {1 / 60.0f, {0, 1, 0}, {0, 0, 0}, nullptr, 0, 0, 1};
+    in = {1 / 60.0f, {0, 1, 0}, {0, 0, 0}, nullptr, 0, 0, 1, nullptr};
   }
 
   puts("pd.h, led.h, spectrum.h, fluid.h, mascot.h and badge.h ok");

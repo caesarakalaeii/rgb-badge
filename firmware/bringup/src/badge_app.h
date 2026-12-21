@@ -35,6 +35,9 @@ struct BadgeInput {
   int sound_n;
   uint8_t buttons;     // the BADGE_* buttons held now
   uint32_t seed;       // a few random bits
+  // A picture streamed from a PC (host/stream.py), or null: LED levels, red,
+  // green, blue for each of the 40 x 64 LEDs, row by row from the top left.
+  const uint8_t *picture = nullptr;
 };
 
 // What an app gets each frame.
@@ -51,6 +54,7 @@ struct BadgeFrame {
   float light;         // the LIGHT setting as a factor, 0.25 to 2 (1 as tuned)
   uint16_t *best;      // this app's best score, kept over power cycles; 0 at first
   int8_t light_step;   // the app may set it: +1 one LIGHT step brighter, -1 dimmer
+  const uint8_t *picture = nullptr;  // as in BadgeInput
 };
 
 enum : uint8_t { BADGE_SHOW, BADGE_PLAY };  // the menu's two groups
@@ -123,6 +127,31 @@ inline void badge_colour(float light, const uint8_t rgb[3], uint8_t out[3]) {
 constexpr int WIDE_W = LED_H, WIDE_H = LED_W;
 inline void badge_set_wide(BadgeGrb grb, int x, int y, const uint8_t rgb[3]) {
   if (x >= 0 && x < WIDE_W && y >= 0 && y < WIDE_H) led_set(grb, LED_W - 1 - y, x, rgb);
+}
+
+// For drawing that moves by less than an LED: adds a colour (LED levels,
+// red, green, blue) times a, the share of the LED it covers, to the LED at
+// (x, y), never above LED_MAX_LEVEL.
+inline void badge_add(BadgeGrb grb, int x, int y, const float rgb[3], float a) {
+  if (x < 0 || x >= LED_W || y < 0 || y >= LED_H || a <= 0) return;
+  uint8_t *led = led_pixel(grb, x, y);  // green, red, blue
+  const int from[3] = {1, 0, 2};
+  for (int c = 0; c < 3; c++) led[c] = (uint8_t)fminf(LED_MAX_LEVEL, led[c] + rgb[from[c]] * a + 0.5f);
+}
+
+// The same on the sideways picture of badge_set_wide().
+inline void badge_add_wide(BadgeGrb grb, int x, int y, const float rgb[3], float a) {
+  if (x >= 0 && x < WIDE_W && y >= 0 && y < WIDE_H) badge_add(grb, LED_W - 1 - y, x, rgb, a);
+}
+
+// Paints a colour over the LED at (x, y) of the sideways picture, k of the
+// way (1 covers it), never above LED_MAX_LEVEL.
+inline void badge_put_wide(BadgeGrb grb, int x, int y, const float rgb[3], float k) {
+  if (x < 0 || x >= WIDE_W || y < 0 || y >= WIDE_H || k <= 0) return;
+  uint8_t *led = led_pixel(grb, LED_W - 1 - y, x);  // green, red, blue
+  const int from[3] = {1, 0, 2};
+  k = fminf(k, 1);
+  for (int c = 0; c < 3; c++) led[c] = (uint8_t)fminf(LED_MAX_LEVEL, led[c] * (1 - k) + rgb[from[c]] * k + 0.5f);
 }
 
 // An app that is not there yet: its name, and SOON.

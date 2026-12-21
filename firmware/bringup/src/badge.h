@@ -19,7 +19,7 @@ void badge_free(void *p);
 constexpr int BADGE_LEVELS = 8, BADGE_TUNED = 4;
 constexpr float BADGE_MENU_HOLD_S = 5;   // the middle button held this long in an app opens the menu
 constexpr float BADGE_MENU_IDLE_S = 15;  // the menu closes after this long without a button
-constexpr int BADGE_MAX_APPS = 16;       // room for best scores in the settings
+constexpr int BADGE_MAX_APPS = 32;       // room for best scores in the settings
 static_assert(BADGE_APP_COUNT <= BADGE_MAX_APPS, "BadgeSettings::best has no room for more apps");
 
 // What the platform keeps over a power cycle.
@@ -116,6 +116,15 @@ inline bool badge_begin(Badge &b, uint32_t seed) {
 
 inline void badge_end(Badge &b) { badge_stop(b); }
 
+// Switches to an app from outside the menu (the platform does, when a
+// stream starts). False if there is no memory for it: the menu opens.
+inline bool badge_choose(Badge &b, int app) {
+  b.set.app = (uint8_t)app;
+  b.edit = false, b.sel = badge_line_of((int8_t)app);
+  b.menu = !badge_start(b);
+  return !b.menu;
+}
+
 // The menu's answer to the buttons pressed in this frame.
 inline void badge_menu(Badge &b, uint8_t pressed, float dt) {
   b.idle = pressed ? 0 : b.idle + dt;
@@ -201,7 +210,7 @@ inline void badge_frame(Badge &b, const BadgeInput &in, BadgeGrb grb) {
   } else {
     BadgeFrame f = {dt, {in.acc[0], in.acc[1], in.acc[2]}, {in.gyro[0], in.gyro[1], in.gyro[2]},
                     b.set.sound ? in.sound : nullptr, b.set.sound ? in.sound_n : 0, (uint8_t)(in.buttons & ~b.swallow),
-                    pressed, badge_scale(b), &b.set.best[b.set.app], 0};
+                    pressed, badge_scale(b), &b.set.best[b.set.app], 0, in.picture};
     BADGE_APPS[b.set.app].frame(b.state, f, grb);
     int level = b.set.brightness + (f.light_step > 0) - (f.light_step < 0);
     b.set.brightness = level < 1 ? 1 : level > BADGE_LEVELS ? BADGE_LEVELS : level;

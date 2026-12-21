@@ -53,13 +53,57 @@ static struct Console : Stream {
   }
 } con;
 
-// Call often. Starts the TCP console and OTA once Wi-Fi is up; a new client
-// replaces the old one.
+// Pictures for the STREAM app (host/stream.py), on their own TCP port: the
+// client sends the OTA password and a newline, then frames of "BDG1" and
+// 7680 LED levels (red, green, blue for each LED, row by row from the top
+// left). A new client replaces the old one; a wrong password or a frame
+// without its mark ends the connection. The latest whole frame is kept.
+static const uint16_t STREAM_PORT = 7777;
+static uint8_t stream_picture[LED_W * LED_H * 3];
+static uint32_t stream_at;  // millis() of the last whole frame, 0 before the first
+#ifdef WIFI_SSID
+static WiFiServer stream_server(STREAM_PORT);
+static WiFiClient stream_client;
+static uint8_t stream_buf[4 + sizeof stream_picture];
+static size_t stream_have;
+static bool stream_in;  // the password was right
+
+static void stream_poll() {
+  if (stream_server.hasClient()) stream_client = stream_server.accept(), stream_have = 0, stream_in = false;
+  while (stream_client.connected() && stream_client.available()) {
+    if (!stream_in) {  // the password, a byte at a time up to its newline
+      int c = stream_client.read();
+      if (c != '\n' && stream_have < 64) {
+        stream_buf[stream_have++] = (uint8_t)c;
+        continue;
+      }
+      stream_in = c == '\n' && stream_have == strlen(OTA_PASS) && !memcmp(stream_buf, OTA_PASS, stream_have);
+      stream_have = 0;
+      if (!stream_in) stream_client.stop();
+      continue;
+    }
+    int n = stream_client.read(stream_buf + stream_have, sizeof stream_buf - stream_have);
+    if (n <= 0) break;
+    if ((stream_have += n) < sizeof stream_buf) continue;
+    stream_have = 0;
+    if (memcmp(stream_buf, "BDG1", 4)) {
+      stream_client.stop();
+      break;
+    }
+    memcpy(stream_picture, stream_buf + 4, sizeof stream_picture);
+    stream_at = millis() | 1;
+  }
+}
+#endif
+
+// Call often. Starts the TCP console, the picture stream and OTA once Wi-Fi
+// is up; a new client replaces the old one.
 static void net_poll() {
 #ifdef WIFI_SSID
   static bool up;
   if (!up && WiFi.status() == WL_CONNECTED) {
     server.begin();
+    stream_server.begin();
     ArduinoOTA.setPassword(OTA_PASS);
     ArduinoOTA.onStart([] { rail_off("OTA update"); });  // nothing watches the rail during the upload
     ArduinoOTA.begin();
@@ -68,6 +112,7 @@ static void net_poll() {
   if (!up) return;
   ArduinoOTA.handle();
   if (server.hasClient()) con.net = server.accept();
+  stream_poll();
 #endif
 }
 
@@ -935,7 +980,13 @@ static void ui_frame() {
   // accelerometer reads up, not down: that cancels for x and y, and flips z (it
   // reads -0.98 g lying face up, when gravity points out of the back).
   BadgeInput in = {0, {MATRIX_ACC_X * imu[3], MATRIX_ACC_Y * imu[4], -imu[5]}, {-MATRIX_ACC_X * imu[0], -MATRIX_ACC_Y * imu[1], imu[2]},
-                   samples, (int)(got / 8), 0, esp_random()};
+                   samples, (int)(got / 8), 0, esp_random(), nullptr};
+  // A stream counts while frames keep coming; when one starts, its app takes over.
+  static bool streaming;
+  bool fresh = stream_at && millis() - stream_at < 2000;
+  if (fresh) in.picture = stream_picture;
+  if (fresh && !streaming && BADGE_APPS[ui.set.app].frame != APP_STREAM.frame) badge_choose(ui, badge_app_index("STREAM"));
+  streaming = fresh;
   for (int i = 0; i < in.sound_n; i++) samples[i] = (mic_buf[2 * i] >> 8) / 8388608.0f;
   for (int i = 0; i < 3; i++) in.buttons |= !digitalRead(BUTTONS[i]) << i;
   uint32_t t0 = micros();
@@ -1031,6 +1082,9 @@ void setup() {
   ui_saved = ui.set;
 #ifdef WIFI_SSID
   WiFi.begin(WIFI_SSID, WIFI_PASS);
+  // Modem sleep put 70-90 ms on every round trip, and a streamed frame is more
+  // than lwIP's TCP window, so the stream crawled at 3 frames a second.
+  WiFi.setSleep(false);
 #endif
   delay(2500);
   con.printf("\n=== PDB bring-up, PSRAM %u bytes, reset reason %d ===\n", (unsigned)ESP.getPsramSize(),

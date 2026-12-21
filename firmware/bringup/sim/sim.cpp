@@ -35,7 +35,7 @@ EXPORT(sound_capacity) int sound_capacity() { return sizeof sound / sizeof *soun
 // second as BadgeInput has them; sound_n samples are taken from sound_buffer().
 EXPORT(frame) uint8_t *frame(float dt, int buttons, float ax, float ay, float az, float gx, float gy, float gz, int sound_n, int seed) {
   BadgeInput in = {dt, {ax, ay, az}, {gx, gy, gz}, sound, sound_n < 0 ? 0 : sound_n > sound_capacity() ? sound_capacity() : sound_n,
-                   (uint8_t)buttons, (uint32_t)seed};
+                   (uint8_t)buttons, (uint32_t)seed, nullptr};
   badge_frame(badge, in, grb);
   for (int y = 0; y < LED_H; y++)
     for (int x = 0; x < LED_W; x++) {
