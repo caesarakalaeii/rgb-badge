@@ -158,6 +158,7 @@ USB, which leaves **31**. All 31 are allocated:
 - microSD runs 1-bit. That gives about 5 MB/s against the 0.46 MB/s that 60 FPS
   video needs. Measured on 2026-12-19 with a 128 GB card: 4.7 MB/s reading
   and 3.6 MB/s writing at a 40 MHz bus clock, half of that at 20 MHz. The
+  rates are the same with the rail on and the matrix drawing 7.5 A. The
   card has to be FAT32: the prebuilt ESP-IDF libraries come without exFAT.
 - If pins run short, move the buttons and the buck enable to an I²C expander
   such as a TCA9534.

@@ -50,6 +50,119 @@ python3 cad/export_fab.py
 
 Design decisions are recorded in [`docs/adr/`](docs/adr/).
 
+### Matrix Bring-Up Test
+
+[`test_animations/matrix_test/`](test_animations/matrix_test/) drives the matrix board from a plain ESP32 dev board, for use before the PDB exists. It has four firmwares:
+
+- `test` (default): cycles through eight patterns: a chase along every chain, one colour per lane, solid red, green, blue and white, and a row and a column sweep. Brightness is fixed at 16/255, which the firmware estimates at about 5 A for a white frame.
+- `stream`: shows 40 × 64 RGB frames sent over the serial port at 2 Mbaud, with an Adalight header. Brightness is up to 64/255 and is lowered for each frame that would go over the same 5 A estimate. It prints frames per second, brightness and estimated current once a second.
+- `badapple`: plays Bad Apple!! in black and white on a loop from flash, at 30 fps, see [Bad Apple](#bad-apple).
+- `segments`: static. Each chain of 8 rows shows its DATA number five times across, upright, so a correctly wired board reads 1 to 8 from top to bottom (`pio run -e segments -t upload`).
+
+Both share the power budget in `src/matrix.h`: every frame stays at or below half of a 10 A supply by the firmware's estimate, and the build fails if the limits are changed so that it doesn't.
+
+Wiring: DATA1–DATA8 (J1 pins 8–1) go to GPIO 32, 33, 25, 26, 27, 14, 12, 13. J1 has no ground pin, so tie the ESP's GND to the supply's GND.
+
+```bash
+cd test_animations/matrix_test
+pio run -t upload        # build and flash the test patterns
+pio device monitor       # pattern names and estimated current; space holds a pattern
+python3 test_mapping.py  # checks the firmware's x/y mapping against the PCB
+```
+
+#### Doom
+
+`doom/` builds [doomgeneric](https://github.com/ozkl/doomgeneric) (pinned commit, Xlib window, no sound) with the shareware DOOM1.WAD and sends every frame it can to the badge. Doom's 320 × 200 picture is averaged down to 64 × 40 and turned a quarter turn, so hold the badge with its top edge to the left. The title screen plays the demos on its own; play with the arrow keys, Ctrl (fire), Space (use) and Enter/Escape (menus). F11 raises Doom's gamma if the badge looks too dark. It needs a C compiler, libX11, git and curl.
+
+```bash
+cd test_animations/matrix_test
+pio run -e stream -t upload  # flash the stream firmware
+make -C doom                 # fetch, build and start Doom (PORT=/dev/ttyUSB0 by default)
+```
+
+#### Bad Apple
+
+The `badapple` firmware plays `test_animations/bad_apple.mp4` from the ESP32's flash on its own, no PC needed. Before each build, `badapple.py` has ffmpeg shrink the 4:3 video to 53 × 40, cut it at mid grey into black and white, and turn it a quarter turn like Doom (hold the badge with its top edge to the left), as 6572 frames of 320 bytes (2.1 MB, so it uses the 3 MB `huge_app.csv` partition of a 4 MB ESP32). White is drawn at the test firmware's brightness of 16/255, so the brightest frames, which are all white, draw the same as the test's white pattern, about 20 W on the bench. It prints the frame, frames per second and estimated current once a second. It needs ffmpeg.
+
+```bash
+cd test_animations/matrix_test
+pio run -e badapple -t upload  # convert the video, build and flash
+python3 test_badapple.py       # checks every frame the firmware reads against the video
+```
+
+### Badge Firmware
+
+`firmware/bringup/` builds two firmwares for the PDB from one source:
+
+- `pdb`: the bring-up probe for the bench. It has a serial and Wi-Fi console with commands for the PD contract, the rail, the LEDs, the IMU, the microphone and the microSD card ([`docs/pdb-bringup-u2.md`](docs/pdb-bringup-u2.md)).
+- `badge`: the badge itself. It has no Wi-Fi, so it opens no TCP console and takes no OTA updates. At boot it asks the power bank for its highest fixed contract up to 20 V, switches the 5 V rail on with a 6 A limit and starts the badge's mode. While the rail is off it tries again every 10 s ([ADR 0008](docs/adr/0008-badge-mode-menu-and-simulator.md)).
+
+The badge's mode (`src/badge.h`) runs one app at a time and has a menu for choosing the app and changing the settings:
+
+- In an app, all three side buttons belong to the app.
+- Holding the middle button for 5 s opens the menu. A bar along the top row shows how long is left.
+- In the menu, the top and bottom buttons move the cursor and the middle button chooses. The menu is one scrolling list under three headings: SHOW, PLAY and SET. SET has LIGHT (brightness, 8 steps; 4 is each app as tuned) and SOUND (whether apps hear the microphone).
+- The menu closes on its own after 15 s.
+- The badge keeps the app, the settings and each game's best score over a power cycle.
+- No frame shows any colour above 16 of 255.
+
+The apps, one header each (`src/app_<name>.h`, listed in `src/apps.h`; `src/badge_app.h` is what an app may use):
+
+| App | What it is | Buttons (top / middle / bottom) |
+|---|---|---|
+| SAVER | All-Chat's ∞ with its colour snake, the official 40C3 logo (CC0, from the [40C3 style guide](https://events.ccc.de/congress/2026/infos/styleguide/)) and Caesar's emotes, swirling into each other as LED particles, with text between them. `host/saver_art.py` converts `art/saver/` into `src/saver_art.h`; every PNG in `art/saver/emotes/` becomes a scene. | previous scene / pause / next scene |
+| MASCOT | Caesar's character as a bust that reacts to tilt, shaking and sound | brighter / – / dimmer |
+| KAOMOJI | Big text faces driven by the mascot's moods: calm, shock, panic, dizzy, dancing to beats, asleep | cheer it up / colour theme / annoy it |
+| FLUID | Water that stays level with the world | pour in / – / let out |
+| BADAPPLE | Bad Apple!! sideways (top edge to the left), 4 greys, 30 fps, from flash (`host/badapple_art.py`) | back 10 s / pause / forward 10 s |
+| DOOMDEMO | 80 s of Doom's own demo, recorded at 35 fps in colour, sideways (`host/doomdemo_record.py`) | back 10 s / pause / forward 10 s |
+| JUMP | A goo blob bouncing up the Bilu-Factory's pipes; steered by tilt, or by the buttons | left / tilt or buttons (start screen) / right |
+| FLAP | A goo droplet through steam pipes, sideways; a sharp upward jerk can flap too | motion on/off (start screen) / flap / – |
+| REACT | Reaction test: the colour changes after a random wait, first press wins; two players or one | player 1 / one or two players / player 2 |
+| DODGE | Circle a hexagon while walls close in; the walls pulse to the music's beat | anticlockwise / tilt on/off (start screen) / clockwise |
+| TOWER | Stack swaying blocks; lean the badge against the sway and the gusts of wind | left / drop / right |
+| SAFARI | The badge is a camera onto a 360° night jungle: turn it to find animals, take 6 photos | pan left / photo / pan right |
+| DOOM | Doom, playable, sideways: the real engine ([doomgeneric](https://github.com/ozkl/doomgeneric), fetched and built into both firmwares by `doom/doom.py`; the host tests and the simulator show BADGE ONLY) and the shareware `DOOM1.WAD` from the microSD card as `/sd/doom1.wad` (FAT32). Starts at the first middle press, then carries on where it was. Tilt like a steering wheel to turn, tilt the top edge away or towards you to walk; top and bottom together open Doom's menu (top/bottom move, middle chooses). The bottom row is the health. | use / fire / strafe while held, next weapon when tapped |
+
+Every app has its own host test, `test/test_<name>.cpp` (the two videos share `test/test_video.cpp`), and `test/test_pd.cpp` runs every app through 20 s of every input and prints how long a frame takes on the PC; the badge takes about 90 times as long.
+
+```bash
+cd firmware/bringup
+pio run -e badge -t upload   # flash the badge over USB (a PC gives 5 V only, so the LEDs stay dark until it is back on a power bank)
+for t in test/test_*.cpp; do g++ -std=c++17 -O2 -Isrc -o /tmp/t "$t" && /tmp/t || break; done   # every host test
+```
+
+#### Simulator
+
+`firmware/bringup/sim/` runs `src/badge.h` in the browser. The page compiles the same C++ to WebAssembly and shows it on a 40 × 64 LED matrix. It has the three buttons (also on the arrow keys and Enter), tilt, lying flat, shaking and the PC's microphone. Its editor saves the files in `src/` and rebuilds; build errors appear on the page. A button flashes the `badge` build to a board on USB. The server answers only on 127.0.0.1 and never shows `src/wifi_secret.h`. It needs clang with the wasm32 target, wasm-ld and a WASI sysroot (Arch: `clang lld wasi-libc`; set `WASI_SYSROOT` if it is not in `/usr/share/wasi-sysroot`), and `nix develop` does not provide them yet.
+
+```bash
+python3 firmware/bringup/sim/serve.py        # then open http://127.0.0.1:8000/
+node firmware/bringup/sim/test_sim.mjs       # end to end: server, build, menu and apps in WebAssembly, the server's guards
+```
+
+### Enclosure
+
+`cad/enclosure/enclosure.py` writes `cad/enclosure/enclosure.step`: a back shell, a front ring and a fan cover to print, with the matrix board and its caps and the PDB as reference blocks, and the real fan from `cad/enclosure/fan.step` (the right-hand fan, drawn in Onshape), as a starting point for editing in Onshape. A MacBook Pro blower fan sits behind the PDB's lower half and draws fresh air through the side walls and the fan cover. It blows that air up past the PDB's parts, round a rounded corner at the top, and down a 4 mm channel, sealed along the PDB's edges, along the back of the whole matrix and out through the bottom wall ([ADR 0007](docs/adr/0007-active-cooling-and-enclosure.md)). The script checks that each printed part is one piece and that no parts overlap, and writes the printed parts as STL in print orientation (`back_shell.stl` and `fan_cover.stl` back face down, `front_ring.stl` front face down). The shell needs supports under the PDB posts, the wall below the PDB and the fan plate.
+
+```bash
+uv run --python 3.13 --with build123d python cad/enclosure/enclosure.py
+```
+
+`cad/enclosure/orca/` holds OrcaSlicer profiles for an Anet E12 (300 × 300 mm bed, 0.4 mm nozzle, Bowden, Marlin) and PLA: 0.2 mm layers, 3 walls, tree supports only where parts hang in the air. Orca has no Anet profiles of its own; the files also import into the Orca app. Slicing the shell, then the ring and cover together:
+
+```bash
+cd cad/enclosure
+orca-slicer --load-settings "orca/anet_e12_machine.json;orca/anet_e12_process.json" --load-filaments orca/anet_e12_filament.json --arrange 1 --orient 0 --slice 0 --outputdir gcode/shell back_shell.stl
+orca-slicer --load-settings "orca/anet_e12_machine.json;orca/anet_e12_process.json" --load-filaments orca/anet_e12_filament.json --arrange 1 --orient 0 --slice 0 --outputdir gcode/ring_cover front_ring.stl fan_cover.stl
+```
+
+`cad/enclosure/export_boards.py` exports both boards from KiCad with their 3D models, placed where the enclosure puts them, into `cad/enclosure/boards.step`, and reports any real part that runs into the shell or the fan. The matrix gets its tall parts only, not the LEDs and 0603 caps. Most models come from the KiCad 3D library in `/usr/share/kicad/3dmodels` (Arch: `kicad-library-3d`); the library has none for the VH and CLIK-Mate connectors, the PDB's buttons and one QFN, so those parts are missing.
+
+```bash
+uv run --python 3.13 --with build123d python cad/enclosure/export_boards.py
+```
+
 ## Hardware Architecture
 
 ### Two-Board Design
@@ -265,11 +378,12 @@ Pitch: 1.5625mm (X) × 1.625mm (Y)
    - Bring-up in the order of [`docs/pdb-spec.md`](docs/pdb-spec.md) §8. Step 1 was blocked by the AP33772S PD controller failing to start. Measured on 2026-12-17: it fails when VBUS steps up in microseconds (hot plug into a live 5 V port, as on the bench hub) and starts cleanly on a PD charger, which ramps VBUS; whether the board should soften that edge is open ([`docs/pdb-bringup-u2.md`](docs/pdb-bringup-u2.md)). Step 2 (PD contract): one board negotiated 9, 12, 15 and 20 V from a 20 V, 3 A charger on 2026-12-17, driven over Wi-Fi by the probe in `firmware/bringup`; 28 V is open until a 240 W (5 A, EPR) cable is at hand. Step 3 (5 V rail): the buck regulates at 5.0 V without a load and into the idle matrix (1.45 A, 2026-12-19); step 4: all eight lanes take data from the PDB through LCD_CAM at 60 frames per second, by current and frame timing, and the rail carried 8.85 A at 5.00 V from a 20 V contract (2026-12-19); the buck's efficiency is still to be measured properly. The IMU and the microphone answer; the fan raises the microphone's level by 34 dB in every octave band, which the enclosure or the firmware has to deal with; talking 10 to 20 cm away still shows in the bands from 125 Hz to 1 kHz. The microSD socket reads a 128 GB card at 4.7 MB/s and writes it; cards must be FAT32, since the firmware's FAT library has no exFAT
    - Back shell and cables; light-sensor Qwiic board
 
-3. **Firmware Architecture**
-   - ESP32-S3 parallel output driver using DMA
-   - Brightness limiting enforcement
-   - Animation framework
-   - USB power negotiation handling
+3. **Firmware Architecture** ([ADR 0008](docs/adr/0008-badge-mode-menu-and-simulator.md))
+   - Done: 8-lane parallel output through LCD_CAM with DMA, 60 frames per second
+   - Done: every frame capped at level 16 of 255; rail watchdog for contract, current and temperature
+   - Done: badge mode with a menu (mascot, fluid, brightness, sound) and a browser simulator running the same code
+   - Done in code, not yet run on a board: the `badge` build's own PD request and rail start-up
+   - Open: the rail limit derated from measured temperatures, 28 V with a 240 W cable, more apps
 
 4. **Prototype & Test**
    - Order small batch (1-2 sets)
@@ -316,4 +430,4 @@ This project is licensed under the GNU Affero General Public License v3.0 (AGPL-
 ---
 
 **Project Status:** Active Development
-**Last Updated:** 2026-11-09
+**Last Updated:** 2026-12-21

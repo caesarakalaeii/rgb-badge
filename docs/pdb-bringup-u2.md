@@ -884,12 +884,31 @@ probe's `c` and `C` commands, 1-bit SD mode:
   carries on.
 - **Cards above 32 GB must be made FAT32** as long as the firmware uses
   the prebuilt libraries; exFAT needs them built with it switched on.
-- Limits: one card, one board, 24 MB read and 2 MB written in all, rail
-  off (no fan, no LED data running next to it), and nothing read while
-  frames go out.
+- Limits: one card, one board, about 70 MB read and 5 MB written in all.
+  Nothing was read while frames go out: the probe sends none while it
+  reads, so the matrix only held what it showed (see below).
 - The board had restarted about 8 s before the first check (by its
   uptime), while the card was being put in. Whether it was replugged or
   the card's insertion reset it is not recorded.
+
+**With the rail on and the matrix lit** (18:54 to 18:56, 20 V contract,
+fan running, all lanes white, bus clock 40 MHz; one `C40` and one `c40`
+per level):
+
+| Matrix | Rail | First 2 MB, raw | `test.bin` | CRC-32 | 1 MB written | Read back |
+|---|---|---|---|---|---|---|
+| Dark, before | 5.04 V, 1.92 A | 4.34 MB/s | 4.72 MB/s | right | | |
+| Level 16 | 5.02 V, 4.67 A | 4.34 MB/s | 4.72 MB/s | right, 2 of 2 | 3.49 MB/s | the same |
+| Level 32 | 5.01 V, 7.48 A | 4.34 MB/s | 4.72 MB/s | right, 2 of 2 | 3.55 MB/s | the same |
+| Dark, after | 5.04 V, 1.79 A | 4.34 MB/s | 4.72 MB/s | right | | |
+
+- **The buck, the fan and 7.5 A into the matrix do not disturb the
+  card:** the rates are the same to the last digit as with the rail off,
+  and every checksum and read-back is right.
+- The board sensors read at most 29.8 °C; each level was lit for about
+  15 s.
+- Still open: reading the card while frames are being sent, which is
+  what playing video from it means. The probe cannot do both at once.
 
 ## Open theories and next steps
 
@@ -1059,6 +1078,63 @@ C. **Decide the fix.** If A and B hold, the PDB needs the shifter: a bodge
   prints the CRC-32 to expect. It works through udisks, without root, and
   needs `mkfs.vfat` (dosfstools) installed; it refuses anything but
   unmounted, removable USB media (`sdcard.py check` runs that rule).
+
+  `f` is not a test but a toy: a little fluid on the matrix
+  (`src/fluid.h`, a particle and pressure-grid model, checked by
+  `test/test_pd.cpp`: it lies level, and follows a 30 degree tilt). Since
+  2026-12-21 it is an app of the badge's mode (`u`, below), and `f` starts
+  that mode with the fluid. The accelerometer says which way is down; the
+  top button (SW1) pours more in at the edge that is up, the bottom button
+  (SW3) lets it out where the edge is down. No colour goes above 16 of
+  255. On cc:8c it reached 33 frames a second with 1200 particles (23 ms
+  per step), as its own command before 2026-12-21; the water moves by the
+  time each frame took, so it keeps its pace.
+
+  `i` takes a picture from the host and shows it until the next frame or
+  until the rail goes off: `host/show.py ADDRESS SECONDS IMAGE...` sends
+  images of 40 by 64 pixels, scaled to the 0 to 16 the probe allows per
+  colour (it cuts anything higher down to 16), several in turn, and keeps
+  the rail's hold time from running out meanwhile. For trying artwork on
+  the real LEDs. A picture appears about a second after it is sent: the
+  probe takes one command per report.
+
+  `m` is the mascot (`src/mascot.h`, checked by `test/test_pd.cpp`): the
+  character of the user's sheet as a bust, drawn 60 times a second from
+  layered parts on a canvas of three points per LED. The body is fixed to
+  the badge; the head turns on a sprung neck to stay level with the world
+  (up to 50 degrees), the goggles swing on their strap, and past the
+  neck's reach a hand takes hold of the frame. Eyes, brows and mouth are
+  drawn from a few numbers that glide between moods: calm, shock (shaken,
+  or a bang), strain and panic (tilted far, upside down), dizzy, groove
+  (beats of music), drowsy and asleep (left lying). The head's artwork is
+  traced from the sheet by `host/mascot_art.py` into `src/mascot_art.h`;
+  `host/mascot_preview.cpp` and `.py` render it on the PC. It is an app of
+  the badge's mode too, and `m` starts that mode with the mascot. The top
+  and bottom buttons make it brighter and dimmer (the mode's LIGHT step);
+  `g<n>` sets its gamma in tenths (16). As its own command, before
+  2026-12-21, on cc:8c a frame was drawn in 8 ms, while the last one was
+  sent, at 60.0 frames a second.
+
+  `u` starts the badge's mode (`src/badge.h`, checked by
+  `test/test_pd.cpp`, [ADR 0008](adr/0008-badge-mode-menu-and-simulator.md))
+  with the app chosen last. In an app the three buttons (SW1, SW2 on
+  GPIO47, SW3, top to bottom) are the app's; the middle one held for 5 s
+  opens the menu, with a bar along the top row while it is held. In the
+  menu the top and bottom buttons move the cursor and the middle one
+  chooses: the 13 apps under SHOW and PLAY (the README lists them), and
+  under SET, LIGHT (brightness in 8 steps, 4 as each app was tuned) and
+  SOUND (whether apps hear the microphone). The menu closes on its own
+  after 15 s. `b<n>` sets the LIGHT step. The choices are kept in NVS. It
+  is refused unless the current now plus 2.8 A (every LED white at 16)
+  fits the limit in force. It keeps the rail's hold time from running out,
+  checks the rail four times a second and prints a line every second; `o`
+  ends it. `pio run -e badge` builds the same firmware as the badge itself:
+  no Wi-Fi, so no port 23 and no OTA; it asks the source for its highest
+  fixed contract up to 20 V, allows the rail 6 A and starts the mode on its
+  own, at boot and every 10 s while the rail is off (`o` or a picture from
+  `i` stops that until `u`). It waits for 9 V measured on VBUS, and switches
+  the rail off again if the mode is refused. The watchdog is paused while a
+  console command runs. It is flashed over USB. Not yet run on a board.
 
   For bring-up step 4, on cc:8c since 2026-12-19 16:40 (`src/led.h`, also
   checked by `test/test_pd.cpp`): all eight data lines are driven together
