@@ -73,7 +73,7 @@ run them on the PC.
     (`badge_alloc()`, internal RAM or PSRAM as the app asks) and frees it
     when the app is left. Apps keep no other state, so the menu can stop
     and restart them. Doom is the one exception: its engine keeps globals.
-  - The parallel work on 13 apps needed this split. Each app's author
+  - The parallel work on 13 apps, then 9 more, needed this split. Each app's author
     touches only its own files.
 - **Controls, as the user set them:**
   - In an app, all three buttons belong to the app.

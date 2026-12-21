@@ -116,6 +116,8 @@ The apps, one header each (`src/app_<name>.h`, listed in `src/apps.h`; `src/badg
 | FLUID | Water that stays level with the world | pour in / – / let out |
 | BADAPPLE | Bad Apple!! sideways (top edge to the left), 4 greys, 30 fps, from flash (`host/badapple_art.py`) | back 10 s / pause / forward 10 s |
 | DOOMDEMO | 80 s of Doom's own demo, recorded at 35 fps in colour, sideways (`host/doomdemo_record.py`) | back 10 s / pause / forward 10 s |
+| CRYSIS | The first 48 s of a Crysis recording, in colour, sideways. `host/clip_art.py VIDEO NAME [START_S [SECONDS [FPS]]]` turns any video into such a header (the recording itself is not in the repo) | back 10 s / pause / forward 10 s |
+| STREAM | Pictures streamed from a PC over Wi-Fi (`host/stream.py`, see [Streaming](#streaming)); the badge switches to it when a stream starts | – |
 | JUMP | A goo blob bouncing up the Bilu-Factory's pipes; steered by tilt, or by the buttons | left / tilt or buttons (start screen) / right |
 | FLAP | A goo droplet through steam pipes, sideways; a sharp upward jerk can flap too | motion on/off (start screen) / flap / – |
 | REACT | Reaction test: the colour changes after a random wait, first press wins; two players or one | player 1 / one or two players / player 2 |
@@ -123,13 +125,34 @@ The apps, one header each (`src/app_<name>.h`, listed in `src/apps.h`; `src/badg
 | TOWER | Stack swaying blocks; lean the badge against the sway and the gusts of wind | left / drop / right |
 | SAFARI | The badge is a camera onto a 360° night jungle: turn it to find animals, take 6 photos | pan left / photo / pan right |
 | DOOM | Doom, playable, sideways: the real engine ([doomgeneric](https://github.com/ozkl/doomgeneric), fetched and built into both firmwares by `doom/doom.py`; the host tests and the simulator show BADGE ONLY) and the shareware `DOOM1.WAD` from the microSD card as `/sd/doom1.wad` (FAT32). Starts at the first middle press, then carries on where it was. Tilt like a steering wheel to turn, tilt the top edge away or towards you to walk; top and bottom together open Doom's menu (top/bottom move, middle chooses). The bottom row is the health. | use / fire / strafe while held, next weapon when tapped |
+| ECHO | A memory game: repeat a growing sequence of five signals, the three buttons and tilting left or right, each with its colour and place | the top, middle and bottom pads |
+| BLEND | 2048 with colours: tilt to slide the tiles, two of a colour merge into the next of an 11-step ladder | up / held: shift (top left, bottom right) / down |
+| CROSS | Get a goo blob across factory traffic and a river of goo into four pods; three lives, faster levels | hop left / hop forward / hop right |
+| DASH | A rhythm runner, sideways: jump spikes and gaps to the beat, three levels and an endless mode | choose a level (start screen) / jump, held to keep jumping / choose a level |
+| QUEST | A platformer, sideways: a small Caesar through four Bilu-Factory halls, stomping cleaning bots and sparks | run left / jump (held: higher) / run right |
+| MAZE | Tilt a ball through generated mazes against the clock; holes from level 3 | start |
+| DEFEND | Spam bots march on the chat and the All-Chat ∞ shoots back; shields, raids, waves | left / fire / right |
+| SNAKE | A goo snake that grows as it eats; walls end it | turn left / tilt on or off (start screen) / turn right |
 
-Every app has its own host test, `test/test_<name>.cpp` (the two videos share `test/test_video.cpp`), and `test/test_pd.cpp` runs every app through 20 s of every input and prints how long a frame takes on the PC; the badge takes about 90 times as long.
+Every app has its own host test, `test/test_<name>.cpp` (the videos share `test/test_video.cpp`), and `test/test_pd.cpp` runs every app through 20 s of every input and prints how long a frame takes on the PC; the badge takes about 90 times as long.
 
 ```bash
 cd firmware/bringup
 pio run -e badge -t upload   # flash the badge over USB (a PC gives 5 V only, so the LEDs stay dark until it is back on a power bank)
 for t in test/test_*.cpp; do g++ -std=c++17 -O2 -Isrc -o /tmp/t "$t" && /tmp/t || break; done   # every host test
+```
+
+#### Streaming
+
+`host/stream.py` puts the PC's screen, or a part of it, on the badge over Wi-Fi at 30 frames a second (up to about 40). It works with the bench firmware `pdb` only, since the `badge` build has no Wi-Fi. It captures with `wf-recorder`, so it needs a Wayland compositor with wlr-screencopy (Hyprland, Sway). It shrinks the picture by area, doubles the colour, and turns it from sRGB into the LEDs' linear light. The badge takes the frames on TCP port 7777 after the OTA password from `src/wifi_secret.h` (or `BADGE_PASSWORD`), switches to STREAM, and keeps its LIGHT setting ([ADR 0010](docs/adr/0010-picture-stream-over-wifi.md)).
+
+```bash
+cd firmware/bringup
+python3 host/stream.py ADDRESS          # the whole screen, the badge turned sideways (top edge to the left)
+python3 host/stream.py ADDRESS --pick   # a region picked with the mouse (slurp)
+python3 host/stream.py ADDRESS --tall   # upright, 40 x 64
+python3 host/stream.py ADDRESS --test   # moving colour bars
+python3 host/stream.py check                   # the conversion, without a badge
 ```
 
 #### Simulator

@@ -82,3 +82,6 @@ firmware/bringup/host/captures/
 
 # Wi-Fi credentials of the bring-up probe
 firmware/bringup/src/wifi_secret.h
+
+# The Crysis recording the owner supplied, the source of firmware/bringup/src/crysis_art.h (host/clip_art.py)
+/crysis.webm

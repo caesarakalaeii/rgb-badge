@@ -1121,7 +1121,7 @@ C. **Decide the fix.** If A and B hold, the PDB needs the shifter: a bodge
   GPIO47, SW3, top to bottom) are the app's; the middle one held for 5 s
   opens the menu, with a bar along the top row while it is held. In the
   menu the top and bottom buttons move the cursor and the middle one
-  chooses: the 13 apps under SHOW and PLAY (the README lists them), and
+  chooses: the 22 apps under SHOW and PLAY (the README lists them), and
   under SET, LIGHT (brightness in 8 steps, 4 as each app was tuned) and
   SOUND (whether apps hear the microphone). The menu closes on its own
   after 15 s. `b<n>` sets the LIGHT step. The choices are kept in NVS. It
