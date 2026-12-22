@@ -11,6 +11,8 @@
 #include "mascot.h"
 #include "pd.h"
 #include "spectrum.h"
+#include "wifi_pick.h"
+#include <string>
 
 // The badge's mode asks its platform for memory; this one counts the blocks
 // and can run out.
@@ -344,9 +346,10 @@ int main() {
       for (const char *c = app.name; *c; c++) assert(badge_glyph(*c));
     }
     // Settings as from a store that was never written: an app it does not have, no brightness.
-    b.set = {200, 0, 7, {}};
+    b.set = {200, 0, 7, 9, {}};
     badge_begin(b, 1);
-    assert(b.set.app == 0 && b.set.brightness == 1 && b.set.sound == 1 && !b.menu);
+    assert(b.set.app == 0 && b.set.brightness == 1 && b.set.sound == 1 && b.set.wifi == 1 && !b.menu);
+    assert(BADGE_DEFAULTS.wifi == 0);  // Wi-Fi is off until the menu switches it on
     badge_end(b);
     b.set = BADGE_DEFAULTS;
     b.set.app = MASCOT;
@@ -395,10 +398,16 @@ int main() {
     go(BADGE_LINE_SOUND);
     press(BADGE_MIDDLE);
     assert(b.set.sound == 0);
+    // Wi-Fi the same, on and off again; the last line, so the cursor wraps from it to the first app.
+    go(BADGE_LINE_WIFI);
+    press(BADGE_MIDDLE);
+    assert(b.set.wifi == 1);
+    press(BADGE_MIDDLE);
+    assert(b.set.wifi == 0);
     press(BADGE_BOTTOM);
     assert(b.sel == 1);
     press(BADGE_TOP);
-    assert(b.sel == badge_line_of(BADGE_LINE_SOUND));
+    assert(b.sel == badge_line_of(BADGE_LINE_WIFI));
     // Left alone, the menu closes on the app it was opened over, now brighter but never above LED_MAX_LEVEL.
     run(0, (int)(BADGE_MENU_IDLE_S * 60) + 2);
     assert(!b.menu && b.set.app == FLUID);
@@ -450,5 +459,14 @@ int main() {
     in = {1 / 60.0f, {0, 1, 0}, {0, 0, 0}, nullptr, 0, 0, 1, nullptr};
   }
 
-  puts("pd.h, led.h, spectrum.h, fluid.h, mascot.h and badge.h ok");
+  // Wi-Fi (src/wifi_pick.h): of the known networks a scan found, the strongest; none found, none.
+  {
+    const WifiNetwork known[] = {{"home", "a"}, {"phone", "b"}};
+    std::string ssid[] = {"cafe", "home", "phone", "home"};
+    int rssi[] = {-40, -80, -60, -90};
+    auto pick = [&](int n) { return wifi_pick(known, 2, n, [&](int i) { return ssid[i]; }, [&](int i) { return rssi[i]; }); };
+    assert(pick(4) == 1 && pick(2) == 0 && pick(1) == -1 && pick(0) == -1);
+  }
+
+  puts("pd.h, led.h, spectrum.h, fluid.h, mascot.h, badge.h and wifi_pick.h ok");
 }

@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-12-21
+- Changed by: ADR 0011 (Wi-Fi in the `badge` build, off by default)
 
 ## Context
 
@@ -87,7 +88,7 @@ run them on the PC.
   - It is one scrolling list with three headings: SHOW (screen saver,
     mascot, kaomoji, fluid, Bad Apple, a recorded Doom demo), PLAY (the
     games) and SET (LIGHT, brightness in 8 steps of a quarter of each app's
-    tuned brightness; SOUND, on or off). The cursor skips the headings.
+    tuned brightness; SOUND, on or off; WIFI, on or off, ADR 0011). The cursor skips the headings.
   - Nine lines fit, and the list scrolls to keep the cursor in the middle.
   - Text uses a 3 × 5 font. The cursor line is lime, the others grey, the
     headings amber.
@@ -102,8 +103,9 @@ run them on the PC.
   - The rail's watchdog (contract, current, temperature) runs four times a
     second while the mode runs.
 - **The `badge` build** (`pio run -e badge`):
-  - It is the probe compiled with `-DBADGE`: no Wi-Fi, no TCP console and
-    no OTA. The USB console stays.
+  - It is the probe compiled with `-DBADGE`: no TCP console, and Wi-Fi
+    with OTA only when the menu switches it on (ADR 0011). The USB console
+    stays.
   - At boot, and every 10 s while the rail is off, it asks the source for
     its highest fixed contract up to 20 V. It waits until the AP33772S
     measures 9 V or more on VBUS, not just until the contract says so.

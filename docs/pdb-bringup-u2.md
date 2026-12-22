@@ -1129,7 +1129,8 @@ C. **Decide the fix.** If A and B hold, the PDB needs the shifter: a bodge
   fits the limit in force. It keeps the rail's hold time from running out,
   checks the rail four times a second and prints a line every second; `o`
   ends it. `pio run -e badge` builds the same firmware as the badge itself:
-  no Wi-Fi, so no port 23 and no OTA; it asks the source for its highest
+  no port 23, and Wi-Fi with OTA only after the menu's WIFI line or `n1`
+  switches it on (ADR 0011); it asks the source for its highest
   fixed contract up to 20 V, allows the rail 6 A and starts the mode on its
   own, at boot and every 10 s while the rail is off (`o` or a picture from
   `i` stops that until `u`). It waits for 9 V measured on VBUS, and switches
@@ -1147,8 +1148,10 @@ C. **Decide the fix.** If A and B hold, the PDB needs the shifter: a bodge
   of four LEDs down all lanes at 60 frames per second and prints the rate
   it reached. The report line ends with `lanes` and the eight levels.
 
-  With a git-ignored `src/wifi_secret.h` (`#define WIFI_SSID`, `WIFI_PASS`
-  and `OTA_PASS`, each a string) the probe joins the Wi-Fi, prints its MAC,
+  With a git-ignored `src/wifi_secret.h` (`#define WIFI_NETWORKS` as
+  `{"SSID", "password"}` pairs, as many as wanted, and `#define OTA_PASS`
+  as a string) the probe joins the strongest of those networks in range
+  (ADR 0011), prints its network, MAC,
   address and signal strength in every report line, mirrors its output to
   one TCP client on port 23 and takes the same commands from it, without a
   login. It also accepts password-protected OTA updates (`pio run -t upload

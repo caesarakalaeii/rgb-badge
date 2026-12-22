@@ -25,9 +25,10 @@
 #include "led.h"
 #include "pd.h"
 #include "spectrum.h"
-// Git-ignored. Three lines: #define WIFI_SSID "...", WIFI_PASS "...", OTA_PASS "...".
-// Without the file, and always in the BADGE build, the probe builds without Wi-Fi.
-#if __has_include("wifi_secret.h") && !defined(BADGE)
+#include "wifi_pick.h"
+// Git-ignored. Two lines: #define WIFI_NETWORKS {"SSID", "password"}, {"SSID", "password"}
+// (as many as wanted) and #define OTA_PASS "...". Without the file the probe builds without Wi-Fi.
+#if __has_include("wifi_secret.h")
 #include "wifi_secret.h"
 #endif
 
@@ -36,9 +37,16 @@
 // no data. The TCP side has no login: whoever reaches port 23 can read the
 // board, ask the source for a fixed voltage of at most PD_MAX_MV, and switch
 // the 5 V rail on within the limits of rail_ok(). A bench tool for a trusted
-// network.
+// network, so the BADGE build does not open it (docs/adr/0011).
 static void rail_off(const char *why);
 static WiFiServer server(23);
+static Badge ui;  // the badge's mode (see ui_frame())
+// Wi-Fi: the bench build always, the BADGE build while the menu's WIFI line is on.
+#ifdef BADGE
+static bool wifi_wanted() { return ui.set.wifi; }
+#else
+static bool wifi_wanted() { return true; }
+#endif
 static struct Console : Stream {
   WiFiClient net;
   Stream &in() { return net.connected() && net.available() ? (Stream &)net : (Stream &)Serial; }
@@ -61,7 +69,7 @@ static struct Console : Stream {
 static const uint16_t STREAM_PORT = 7777;
 static uint8_t stream_picture[LED_W * LED_H * 3];
 static uint32_t stream_at;  // millis() of the last whole frame, 0 before the first
-#ifdef WIFI_SSID
+#ifdef WIFI_NETWORKS
 static WiFiServer stream_server(STREAM_PORT);
 static WiFiClient stream_client;
 static uint8_t stream_buf[4 + sizeof stream_picture];
@@ -96,18 +104,67 @@ static void stream_poll() {
 }
 #endif
 
-// Call often. Starts the TCP console, the picture stream and OTA once Wi-Fi
-// is up; a new client replaces the old one.
+// Call often. On the network while wifi_wanted(), off it when not (the
+// BADGE build's default, docs/adr/0011). It joins the strongest of WIFI_NETWORKS in range,
+// found by a scan in the background (WiFiMulti's would hold the frames for
+// seconds). A link lost for NET_RESCAN_MS scans again, as does a join that
+// does not come up. Once joined it starts OTA, the picture stream and, in the
+// bench build only, the TCP console; a new client replaces the old one.
 static void net_poll() {
-#ifdef WIFI_SSID
-  static bool up;
+#ifdef WIFI_NETWORKS
+  bool want = wifi_wanted();
+  static const WifiNetwork NETWORKS[] = {WIFI_NETWORKS};
+  static const int NETWORK_COUNT = sizeof NETWORKS / sizeof NETWORKS[0];
+  static const uint32_t NET_RESCAN_MS = 15000;
+  static bool on, up;
+  static uint32_t scan_at;
+  if (want && !on) {
+    WiFi.mode(WIFI_STA);
+    // Modem sleep put 70-90 ms on every round trip, and a streamed frame is more
+    // than lwIP's TCP window, so the stream crawled at 3 frames a second.
+    WiFi.setSleep(false);
+    on = true, scan_at = millis();
+  }
+  if (!want && on) {
+    if (up) ArduinoOTA.end(), stream_client.stop(), stream_server.end(), con.net.stop(), server.end();
+    WiFi.scanDelete();
+    WiFi.disconnect(true);  // and the radio off
+    on = up = false;
+    con.println("wifi: off");
+  }
+  if (!on) return;
+  int16_t scanned = WiFi.scanComplete();
+  if (WiFi.status() == WL_CONNECTED) {
+    scan_at = millis() + NET_RESCAN_MS;
+  } else if (scanned >= 0) {
+    int best = wifi_pick(NETWORKS, NETWORK_COUNT, scanned, [](int i) { return WiFi.SSID(i); }, [](int i) { return WiFi.RSSI(i); });
+    if (best >= 0) WiFi.begin(NETWORKS[best].ssid, NETWORKS[best].pass), con.printf("wifi: joining %s\n", NETWORKS[best].ssid);
+    WiFi.scanDelete();
+    scan_at = millis() + NET_RESCAN_MS;
+  } else if (scanned != WIFI_SCAN_RUNNING && (int32_t)(millis() - scan_at) >= 0) {
+    WiFi.disconnect();  // stops the retries on the old network, the scan needs the radio
+    WiFi.scanNetworks(true);
+    scan_at = millis() + NET_RESCAN_MS;  // and again then if it failed to start
+  }
   if (!up && WiFi.status() == WL_CONNECTED) {
+#ifndef BADGE
     server.begin();
+#endif
     stream_server.begin();
     ArduinoOTA.setPassword(OTA_PASS);
-    ArduinoOTA.onStart([] { rail_off("OTA update"); });  // nothing watches the rail during the upload
+    ArduinoOTA.onStart([] {
+      rail_off("OTA update");  // nothing watches the rail during the upload
+#ifdef BADGE
+      disableLoopWDT();  // the upload holds loop() for some 40 s
+#endif
+    });
+#ifdef BADGE
+    ArduinoOTA.onError([](ota_error_t) { enableLoopWDT(); });  // on success the board restarts
+#endif
     ArduinoOTA.begin();
     up = true;
+    con.printf("wifi: %s, %u kB internal RAM left\n", WiFi.localIP().toString().c_str(),
+               (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1000));
   }
   if (!up) return;
   ArduinoOTA.handle();
@@ -368,7 +425,6 @@ static const double RAIL_MAX_C = 70.0;
 static double rail_max_a = 1.0;
 static uint32_t rail_until;  // millis() at which the rail goes off
 static bool rail_on;
-static Badge ui;   // the badge's mode (see ui_frame())
 static bool ui_on; // it runs in place of the report
 static bool ui_auto = true;  // the BADGE build keeps trying to start it, until 'o' or a picture
 static int lane_level[LANES];  // the white level each lane of the matrix shows, 0 = dark (see leds_show())
@@ -915,7 +971,8 @@ static void leds_image() {
 // rail off. In an app the three buttons are the app's, and the middle one
 // held for 5 s opens the menu; there the top and bottom buttons move and
 // the middle one chooses. 'u' starts it with the app chosen last, 'm' with
-// the mascot, 'f' with the fluid; 'b<n>' sets the brightness step (1 to 8,
+// the mascot, 'f' with the fluid; 'n<0|1>' switches Wi-Fi off or on as the
+// menu's WIFI line does; 'b<n>' sets the brightness step (1 to 8,
 // 4 as tuned), 'g<n>' the mascot's gamma in tenths (16 = 1.6). The app,
 // brightness, sound setting and best scores are kept in NVS. It keeps the rail's hold
 // time from running out, checks the rail four times a second and prints a
@@ -931,15 +988,13 @@ static BadgeSettings ui_saved;
 
 // Memory for the apps: in internal RAM if asked and if that leaves enough
 // for the frame's DMA buffer (30 kB, taken at the first frame) and Wi-Fi,
-// else in PSRAM. The BADGE build has no Wi-Fi, but Doom's engine (69 kB):
-// with the probe's reserve the fluid would land in PSRAM.
-#ifdef BADGE
-static const size_t FAST_RESERVE = 40000;
-#else
-static const size_t FAST_RESERVE = 70000;
-#endif
+// else in PSRAM. The BADGE build carries Doom's engine (69 kB): with the
+// probe's reserve the fluid would land in PSRAM, so with Wi-Fi off it keeps
+// back less. Wi-Fi switched on later, over an app in internal RAM, has that
+// much less to start with.
 void *badge_alloc(size_t bytes, bool fast) {
-  void *p = fast && heap_caps_get_free_size(MALLOC_CAP_INTERNAL) > bytes + FAST_RESERVE ? heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL) : nullptr;
+  size_t reserve = wifi_wanted() ? 70000 : 40000;
+  void *p = fast && heap_caps_get_free_size(MALLOC_CAP_INTERNAL) > bytes + reserve ? heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL) : nullptr;
   return p ? p : heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM);
 }
 void badge_free(void *p) { heap_caps_free(p); }
@@ -1015,8 +1070,9 @@ static void ui_frame() {
 }
 
 #ifdef BADGE
-// The BADGE build is the badge itself: no Wi-Fi, so no console on port 23
-// and no OTA (USB only). At boot, and every BADGE_RETRY_MS while the rail
+// The BADGE build is the badge itself: Wi-Fi only when the menu switches it
+// on, then OTA and the picture stream but no console on port 23
+// (docs/adr/0011); else USB only. At boot, and every BADGE_RETRY_MS while the rail
 // is off (a source plugged in late, a fault that has cleared), it asks the
 // source for its highest fixed contract up to BADGE_PD_MAX_MV, allows the
 // rail BADGE_RAIL_A and starts the badge's mode (docs/adr/0008).
@@ -1080,12 +1136,6 @@ void setup() {
   settings.begin("badge");
   if (settings.getBytes("set", &ui.set, sizeof ui.set) != sizeof ui.set) ui.set = BADGE_DEFAULTS;
   ui_saved = ui.set;
-#ifdef WIFI_SSID
-  WiFi.begin(WIFI_SSID, WIFI_PASS);
-  // Modem sleep put 70-90 ms on every round trip, and a streamed frame is more
-  // than lwIP's TCP window, so the stream crawled at 3 frames a second.
-  WiFi.setSleep(false);
-#endif
   delay(2500);
   con.printf("\n=== PDB bring-up, PSRAM %u bytes, reset reason %d ===\n", (unsigned)ESP.getPsramSize(),
                 (int)esp_reset_reason());
@@ -1137,6 +1187,8 @@ void loop() {
   } else if (cmd == 'b') {
     ui.set.brightness = constrain(con.parseInt(), 1, BADGE_LEVELS);
     con.printf("badge: light %d of %d\n", ui.set.brightness, BADGE_LEVELS);
+  } else if (cmd == 'n') {
+    ui.set.wifi = con.parseInt() != 0;
   } else if (cmd == 'g') {
     mascot_gamma = constrain(con.parseInt() / 10.0f, 1.0f, 3.0f);
     con.printf("badge: mascot gamma %.1f\n", mascot_gamma);
@@ -1166,9 +1218,9 @@ void loop() {
   rail_line();
   con.print(" | lanes");
   for (int level : lane_level) con.printf(" %d", level);
-#ifdef WIFI_SSID
+#ifdef WIFI_NETWORKS
   if (WiFi.status() == WL_CONNECTED)
-    con.printf(" | wifi %s %s %d dBm", WiFi.macAddress().c_str(), WiFi.localIP().toString().c_str(), WiFi.RSSI());
+    con.printf(" | wifi %s %s %s %d dBm", WiFi.SSID().c_str(), WiFi.macAddress().c_str(), WiFi.localIP().toString().c_str(), WiFi.RSSI());
 #endif
   con.printf(" | errs nack-addr %lu nack-data %lu other %lu timeout %lu short %lu"
                 ", imu frames %lu, known-register readback %lu/%lu bad\n",

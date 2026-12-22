@@ -92,16 +92,16 @@ python3 test_badapple.py       # checks every frame the firmware reads against t
 
 ### Badge Firmware
 
-`firmware/bringup/` builds two firmwares for the PDB from one source:
+`firmware/bringup/` builds two firmwares for the PDB from one source. For Wi-Fi, create the git-ignored `src/wifi_secret.h` with `#define WIFI_NETWORKS {"SSID", "password"}, {"SSID", "password"}` (as many networks as wanted) and `#define OTA_PASS "..."`; without it both build without Wi-Fi.
 
 - `pdb`: the bring-up probe for the bench. It has a serial and Wi-Fi console with commands for the PD contract, the rail, the LEDs, the IMU, the microphone and the microSD card ([`docs/pdb-bringup-u2.md`](docs/pdb-bringup-u2.md)).
-- `badge`: the badge itself. It has no Wi-Fi, so it opens no TCP console and takes no OTA updates. At boot it asks the power bank for its highest fixed contract up to 20 V, switches the 5 V rail on with a 6 A limit and starts the badge's mode. While the rail is off it tries again every 10 s ([ADR 0008](docs/adr/0008-badge-mode-menu-and-simulator.md)).
+- `badge`: the badge itself. Its Wi-Fi is off until the menu's WIFI line switches it on; then it takes OTA updates and streams, but opens no TCP console ([ADR 0011](docs/adr/0011-wifi-in-the-badge-build.md)). At boot it asks the power bank for its highest fixed contract up to 20 V, switches the 5 V rail on with a 6 A limit and starts the badge's mode. While the rail is off it tries again every 10 s ([ADR 0008](docs/adr/0008-badge-mode-menu-and-simulator.md)).
 
 The badge's mode (`src/badge.h`) runs one app at a time and has a menu for choosing the app and changing the settings:
 
 - In an app, all three side buttons belong to the app.
 - Holding the middle button for 5 s opens the menu. A bar along the top row shows how long is left.
-- In the menu, the top and bottom buttons move the cursor and the middle button chooses. The menu is one scrolling list under three headings: SHOW, PLAY and SET. SET has LIGHT (brightness, 8 steps; 4 is each app as tuned) and SOUND (whether apps hear the microphone).
+- In the menu, the top and bottom buttons move the cursor and the middle button chooses. The menu is one scrolling list under three headings: SHOW, PLAY and SET. SET has LIGHT (brightness, 8 steps; 4 is each app as tuned), SOUND (whether apps hear the microphone) and WIFI (off by default; on, the badge joins the strongest network in range of those listed in `src/wifi_secret.h`, such as home and a phone's hotspot, for OTA updates and streaming).
 - The menu closes on its own after 15 s.
 - The badge keeps the app, the settings and each game's best score over a power cycle.
 - No frame shows any colour above 16 of 255.
@@ -139,12 +139,13 @@ Every app has its own host test, `test/test_<name>.cpp` (the videos share `test/
 ```bash
 cd firmware/bringup
 pio run -e badge -t upload   # flash the badge over USB (a PC gives 5 V only, so the LEDs stay dark until it is back on a power bank)
+PLATFORMIO_UPLOAD_FLAGS=--auth=OTA_PASS pio run -e badge -t upload --upload-port ADDRESS   # over Wi-Fi, once WIFI is ON
 for t in test/test_*.cpp; do g++ -std=c++17 -O2 -Isrc -o /tmp/t "$t" && /tmp/t || break; done   # every host test
 ```
 
 #### Streaming
 
-`host/stream.py` puts the PC's screen, or a part of it, on the badge over Wi-Fi at 30 frames a second (up to about 40). It works with the bench firmware `pdb` only, since the `badge` build has no Wi-Fi. It captures with `wf-recorder`, so it needs a Wayland compositor with wlr-screencopy (Hyprland, Sway). It shrinks the picture by area, doubles the colour, and turns it from sRGB into the LEDs' linear light. The badge takes the frames on TCP port 7777 after the OTA password from `src/wifi_secret.h` (or `BADGE_PASSWORD`), switches to STREAM, and keeps its LIGHT setting ([ADR 0010](docs/adr/0010-picture-stream-over-wifi.md)).
+`host/stream.py` puts the PC's screen, or a part of it, on the badge over Wi-Fi at 30 frames a second (up to about 40). It works with the bench firmware `pdb`, and with the `badge` build while its WIFI setting is on. It captures with `wf-recorder`, so it needs a Wayland compositor with wlr-screencopy (Hyprland, Sway). It shrinks the picture by area, doubles the colour, and turns it from sRGB into the LEDs' linear light. The badge takes the frames on TCP port 7777 after the OTA password from `src/wifi_secret.h` (or `BADGE_PASSWORD`), switches to STREAM, and keeps its LIGHT setting ([ADR 0010](docs/adr/0010-picture-stream-over-wifi.md)).
 
 ```bash
 cd firmware/bringup

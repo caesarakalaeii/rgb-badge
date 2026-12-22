@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-12-21
+- Changed by: ADR 0011 (the `badge` build streams too, while its Wi-Fi is on)
 
 ## Context
 
@@ -22,7 +23,7 @@ apps get their input through `BadgeInput` (ADR 0008).
 
 ## Decision
 
-- **The stream has a port of its own.** `main.cpp` (bench build only)
+- **The stream has a port of its own.** `main.cpp` (bench build; the `badge` build while its Wi-Fi is on, ADR 0011)
   listens on TCP port 7777. A client sends the OTA password and a newline,
   then frames of `BDG1` and 7680 LED levels: red, green and blue for each
   LED, row by row from the top left.
@@ -54,8 +55,8 @@ apps get their input through `BadgeInput` (ADR 0008).
     screen and with test bars.
   - About 40 is the ceiling. The badge reads the socket once per frame it
     draws, at most one TCP window (5.7 kB) a time.
-- **The `badge` build has no Wi-Fi, so it cannot stream.** Its STREAM app
-  only waits.
+- **The `badge` build streams only while the menu's WIFI line is on**
+  (ADR 0011, off by default). Otherwise its STREAM app only waits.
 - **Network exposure:**
   - Anyone on the network who knows the OTA password can draw on the
     badge, within the level-16 cap.

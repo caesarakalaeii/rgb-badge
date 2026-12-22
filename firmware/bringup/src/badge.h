@@ -22,17 +22,21 @@ constexpr float BADGE_MENU_IDLE_S = 15;  // the menu closes after this long with
 constexpr int BADGE_MAX_APPS = 32;       // room for best scores in the settings
 static_assert(BADGE_APP_COUNT <= BADGE_MAX_APPS, "BadgeSettings::best has no room for more apps");
 
-// What the platform keeps over a power cycle.
+// What the platform keeps over a power cycle. wifi: the platform may join
+// its network (docs/adr/0011). It sits in what was padding, so settings
+// stored before it still load, as long as the size stays.
 struct BadgeSettings {
-  uint8_t app, brightness, sound;
+  uint8_t app, brightness, sound, wifi;
   uint16_t best[BADGE_MAX_APPS];
 };
-constexpr BadgeSettings BADGE_DEFAULTS = {0, BADGE_TUNED, 1, {}};
+static_assert(sizeof(BadgeSettings) == 4 + 2 * BADGE_MAX_APPS, "a new size drops every badge's stored settings");
+constexpr BadgeSettings BADGE_DEFAULTS = {0, BADGE_TUNED, 1, 0, {}};
 
 // The menu's lines: a heading for each group with its apps (by index), then
 // the settings under their own heading.
-enum : int8_t { BADGE_LINE_SHOW = -1, BADGE_LINE_PLAY = -2, BADGE_LINE_SET = -3, BADGE_LINE_LIGHT = -4, BADGE_LINE_SOUND = -5 };
-constexpr int BADGE_LINES_MAX = BADGE_APP_COUNT + 5;
+enum : int8_t { BADGE_LINE_SHOW = -1, BADGE_LINE_PLAY = -2, BADGE_LINE_SET = -3, BADGE_LINE_LIGHT = -4, BADGE_LINE_SOUND = -5,
+                BADGE_LINE_WIFI = -6 };
+constexpr int BADGE_LINES_MAX = BADGE_APP_COUNT + 6;
 // Nine lines of BADGE_MENU_LINE LEDs fit from BADGE_MENU_TOP; the list scrolls
 // to keep the cursor in the middle. Colours of LED_MAX_LEVEL at the tuned
 // brightness, red, green, blue.
@@ -62,7 +66,7 @@ inline int badge_lines(int8_t lines[BADGE_LINES_MAX]) {
     for (int i = 0; i < BADGE_APP_COUNT; i++)
       if (BADGE_APPS[i].group == group) lines[n++] = (int8_t)i;
   }
-  lines[n++] = BADGE_LINE_SET, lines[n++] = BADGE_LINE_LIGHT, lines[n++] = BADGE_LINE_SOUND;
+  lines[n++] = BADGE_LINE_SET, lines[n++] = BADGE_LINE_LIGHT, lines[n++] = BADGE_LINE_SOUND, lines[n++] = BADGE_LINE_WIFI;
   return n;
 }
 
@@ -107,6 +111,7 @@ inline bool badge_begin(Badge &b, uint32_t seed) {
   if (b.set.app >= BADGE_APP_COUNT) b.set.app = BADGE_DEFAULTS.app;
   b.set.brightness = b.set.brightness < 1 ? 1 : b.set.brightness > BADGE_LEVELS ? BADGE_LEVELS : b.set.brightness;
   b.set.sound = b.set.sound != 0;
+  b.set.wifi = b.set.wifi != 0;
   b.held = 0xFF, b.swallow = BADGE_MIDDLE;  // a button held at the start is no press, nor its release
   b.hold = b.idle = 0, b.edit = false, b.seed = seed;
   bool ok = badge_start(b);
@@ -150,6 +155,8 @@ inline void badge_menu(Badge &b, uint8_t pressed, float dt) {
     b.edit = true;
   } else if (line == BADGE_LINE_SOUND) {
     b.set.sound = !b.set.sound;
+  } else if (line == BADGE_LINE_WIFI) {
+    b.set.wifi = !b.set.wifi;
   } else if (line >= 0) {
     if (line != b.set.app || !b.live) {
       b.set.app = (uint8_t)line;
@@ -180,9 +187,10 @@ inline void badge_menu_draw(const Badge &b, BadgeGrb grb) {
     bool at = top + row == b.sel;
     badge_colour(light, at ? BADGE_LIME : BADGE_GREY, c);
     if (at) badge_text(grb, 0, y, ">", c);
-    badge_text(grb, 4, y, line >= 0 ? BADGE_APPS[line].name : line == BADGE_LINE_LIGHT ? "LIGHT" : "SOUND", c);
+    badge_text(grb, 4, y, line >= 0 ? BADGE_APPS[line].name : line == BADGE_LINE_LIGHT ? "LIGHT" : line == BADGE_LINE_SOUND ? "SOUND" : "WIFI", c);
     char level[2] = {(char)('0' + b.set.brightness), 0};
-    const char *value = line == BADGE_LINE_LIGHT ? level : line == BADGE_LINE_SOUND ? (b.set.sound ? "ON" : "OFF") : "";
+    bool on = line == BADGE_LINE_SOUND ? b.set.sound : b.set.wifi;
+    const char *value = line == BADGE_LINE_LIGHT ? level : line < BADGE_LINE_LIGHT ? (on ? "ON" : "OFF") : "";
     if (at && b.edit) badge_colour(light, BADGE_AMBER, c);
     badge_text(grb, LED_W - badge_text_width(value), y, value, c);  // flush right
   }
