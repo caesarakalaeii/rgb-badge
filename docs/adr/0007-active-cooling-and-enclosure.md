@@ -87,7 +87,14 @@ polymer caps along its bottom edge on both sides (C650–C659). The PDB covers
 - The PDB sits about 5 mm behind the matrix, close to the spec's 1.5 mm gap, so
   the J1 and J2 cables keep their planned lengths. J2's cable turns round in a
   10 mm space above the board, which may be tight for AWG18.
-- Three printed parts: shell, front ring, fan cover.
+- Printed parts: shell, front ring, fan cover, and three loose button pins.
+  The PDB's side buttons sit about 3 mm inside the right wall, too deep to
+  reach through its holes, so a pin in each hole presses them; a flange
+  inside keeps each pin in (2026-12-21).
+- The laptop has two fans, mirror images of each other. The shell and the
+  fan cover come in a version for each (`enclosure_left_fan.step` for the
+  left one); the ring and the pins fit both, and both versions are checked
+  (2026-12-21).
 - The fan needs 2 W. Powered from the 5 V pin on the PDB's expansion header,
   it is off whenever the LED rail is off.
 - The fan needs a capacitor at its connector. Bare, it put spikes of about

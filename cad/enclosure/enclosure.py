@@ -2,11 +2,13 @@
 """Enclosure for the badge: matrix board, PDB and one MacBook blower fan.
 
 Writes enclosure.step next to this file, for Onshape: the back shell, the front
-ring and the fan cover to print, plus the matrix board (with its polymer caps),
-the PDB and the fan as reference parts. The fan is fan.step, the right-hand
-fan as drawn in Onshape. Run:
+ring, the fan cover and three button pins to print, plus the matrix board (with
+its polymer caps), the PDB and the fan as reference parts. The fan is fan.step,
+the right-hand fan as drawn in Onshape. The laptop's left-hand fan is its mirror
+image; enclosure_left_fan.step is the same badge around that one, with its own
+back shell and fan cover. build123d 0.15 has no OCP module any more. Run:
 
-    uv run --python 3.13 --with build123d python cad/enclosure/enclosure.py
+    uv run --python 3.13 --with 'build123d<0.15' python cad/enclosure/enclosure.py
 
 Positions use the matrix board's KiCad coordinates (x right, y down, seen from
 the front). The model turns y into -Y so the badge stands upright. Z = 0 is the
@@ -36,6 +38,7 @@ BOARD_R = 5.0
 CAPS = [(9.4, 122.54), (22.8, 122.46), (36.85, 122.34), (51.6, 122.46), (64.4, 122.54)]
 CAP_R, CAP_H = 3.15, 5.8
 CLEAR = 0.3  # around the board in its pocket, and around the fan
+FAN_ROOM_X = CLEAR + 0.5  # beside the fan, left and right: the first print held it too tight across
 WALL = 2.0
 TOP_ROOM = 10.0  # above the board: J2's cable turns round, the USB-C cable leaves
 BOTTOM_ROOM = 6.0  # below the board: ring screws, room for the air to turn
@@ -105,7 +108,15 @@ INDUCTORS = [pdb(22.5, 31.5), pdb(45.5, 31.5)]  # L2, L3, 11.9 x 11 x 10 mm
 J6 = *pdb(61.66, 86.45), *pdb(40.34, 92.54)  # 2x8 pin header, 8.5 mm tall
 J6_PINS = *pdb(59.89 + 0.85, 88.23 - 0.85), *pdb(42.11 - 0.85, 90.77 + 0.85)
 USB = pdb(6.2, 3.1)  # J3, plug comes in from the top
-BUTTONS = [pdb(1.8, y) for y in (62, 69, 76)]  # SW1-SW3, plungers point to +x
+BUTTONS = [pdb(1.8, y) for y in (62, 69, 76)]  # SW1-SW3, stems point to +x
+# Their stems (Alps SKRTLAE010, from the footprint's fab outline) are 2 mm wide and reach
+# 2.04 mm past the switch's centre, 0.24 mm beyond the PDB's edge. No drawing gives their
+# height; 1.8 mm, centred on the wall's holes, is assumed.
+SW_TIP = BUTTONS[0][0] + 2.04
+BUTTON_Z = Z_PDB_TOP - 0.9
+BUTTON_GAP = 0.2  # pin to stem at rest: the knob to turn if a press does nothing, or a pin rattles
+PROUD = 1.0  # how far the pins stand out of the wall
+assert PROUD > BUTTON_GAP + 0.4, "a pin goes flush before the stem reaches its stop (travel 0.2 +0.2/-0.1 mm)"
 QWIIC = pdb(3.4, 86)  # J5, plug comes in from +x
 SD_X = pdb(28, 0)[0]  # J4, card comes in from the bottom
 SD_Z = Z_PDB_TOP - 0.2, Z_PDB_TOP - 2.7
@@ -122,6 +133,10 @@ FAN_SHIFT = MID_X - _bb.center().X, -FAN_TOP - _bb.max.Y
 FAN_SOLID = baked(_turned, Pos(*FAN_SHIFT, Z_FAN_FRONT))
 _bb = FAN_SOLID.bounding_box()
 FAN = _bb.min.X, -_bb.max.Y, _bb.max.X, -_bb.min.Y  # its outline's bounding box
+# The left-hand fan, mirrored across the badge's middle. FAN is centred there, so
+# it is both fans' bounding box, and everything placed by it fits either fan.
+MIRROR = Plane.YZ.offset(MID_X)
+LEFT_FAN = FAN_SOLID.mirror(MIRROR)
 
 
 def on_fan(lx, ly):
@@ -129,13 +144,13 @@ def on_fan(lx, ly):
     return FAN_SHIFT[0] - lx, -(FAN_SHIFT[1] + ly)
 
 
-OPENING = grow(FAN, CLEAR)  # in the back wall: the fan goes in from the back
+OPENING = FAN[0] - FAN_ROOM_X, FAN[1] - CLEAR, FAN[2] + FAN_ROOM_X, FAN[3] + CLEAR  # in the back wall: the fan goes in from the back
 COVER_PLATE = OPENING[0] - 1, OPENING[1] - CAVITY_WALL, OPENING[2] + 1, OPENING[3] + CAVITY_WALL
 COVER_SCREWS = [(MID_X + dx, y) for dx in (-20, 20)
                 for y in (OPENING[1] - CAVITY_WALL / 2, OPENING[3] + CAVITY_WALL / 2)]
 
 
-def back_shell():
+def back_shell(fan=FAN_SOLID):
     shell = block(*OUTER, Z_OUTSIDE, 0, r=7)
     shell -= block(*INNER, Z_INSIDE, Z_BACK, r=5)
     shell -= block(*POCKET, Z_BACK, 0, r=BOARD_R + CLEAR)
@@ -159,8 +174,11 @@ def back_shell():
     shell += block(INNER[0], OPENING[3], INNER[2], OPENING[3] + CAVITY_WALL, Z_INSIDE, Z_FAN_FRONT)
     # The outline is cut out of the finished walls: fused in as a plate with the
     # cut already made, its curved edges broke the union and wiped out the shell.
-    outline = offset(section(FAN_SOLID, section_by=Plane.XY.offset(Z_FAN_FRONT - 1)), CLEAR)
-    shell -= Pos(0, 0, Z_FAN_BACK - (Z_FAN_FRONT - 1)) * extrude(outline, FAN_THICK)
+    # Widened across by cutting it twice, moved left and right: fine while the
+    # outline is wider than that move at every height.
+    outline = offset(section(fan, section_by=Plane.XY.offset(Z_FAN_FRONT - 1)), CLEAR)
+    for dx in (CLEAR - FAN_ROOM_X, FAN_ROOM_X - CLEAR):
+        shell -= Pos(dx, 0, Z_FAN_BACK - (Z_FAN_FRONT - 1)) * extrude(outline, FAN_THICK)
     shell -= block(*OPENING, Z_OUTSIDE, Z_FAN_BACK)
     for x, y in COVER_SCREWS:
         shell -= rod(x, y, 0.85, Z_OUTSIDE, Z_OUTSIDE + 5)
@@ -215,7 +233,7 @@ def back_shell():
     # Buttons: holes in the right wall in front of the plungers
     for _, y in BUTTONS:
         hole = Rot(0, 90, 0) * Cylinder(1.6, WALL + 2, align=(Align.CENTER, Align.CENTER, Align.MIN))
-        shell -= Pos(INNER[2] - 1, -y, Z_PDB_TOP - 0.9) * hole
+        shell -= Pos(INNER[2] - 1, -y, BUTTON_Z) * hole
 
     _, qy = QWIIC
     shell -= block(INNER[2] - 1, qy - 4, OUTER[2] + 1, qy + 4, Z_PDB_TOP + 1, Z_PDB_TOP - 4)
@@ -228,9 +246,10 @@ def back_shell():
     return shell + ear
 
 
-def fan_cover():
+def fan_cover(left=False):
     """Plate over the back opening with a grille in front of the inlet, and posts
-    that hold the fan against the PDB's standoffs and the walls in front of it."""
+    that hold the fan against the PDB's standoffs and the walls in front of it.
+    The plate and its screws are symmetric, so the left fan's is the mirror image."""
     cover = block(*COVER_PLATE, Z_OUTSIDE - COVER, Z_OUTSIDE, r=2)
     (ix, iy), r = on_fan(*FAN_INLET[:2]), FAN_INLET[2]
     inlet = rod(ix, iy, r, Z_OUTSIDE - COVER, Z_OUTSIDE)
@@ -241,7 +260,20 @@ def fan_cover():
         cover += rod(x, y, 2, Z_OUTSIDE, Z_FAN_BACK)
     for x, y in COVER_SCREWS:
         cover -= rod(x, y, 1.2, Z_OUTSIDE - COVER, Z_OUTSIDE)
-    return cover
+    return cover.mirror(MIRROR) if left else cover
+
+
+def button_pins():
+    """Loose plungers in the right wall's holes, one per switch, put in from inside
+    before the PDB. A flange inside keeps each one in, the switch's stem keeps it
+    from falling inwards. Their tops are flat, to clear the rail and to print on."""
+    x0, x1, top = SW_TIP + BUTTON_GAP, OUTER[2] + PROUD, Z_PDB_TOP - 0.2
+    pins = []
+    for _, y in BUTTONS:
+        pin = Pos(x0, -y, BUTTON_Z) * Rot(0, 90, 0) * Cylinder(1.3, x1 - x0, align=(Align.CENTER, Align.CENTER, Align.MIN))
+        pin += block(INNER[2] - 1.2, y - 2.5, INNER[2], y + 2.5, BUTTON_Z - 2.5, top)
+        pins.append(pin & block(x0, y - 3, x1, y + 3, BUTTON_Z - 3, top))
+    return Compound(pins)
 
 
 def front_ring():
@@ -252,7 +284,7 @@ def front_ring():
     return ring
 
 
-def reference_parts():
+def reference_parts(fan=FAN_SOLID):
     board = block(*BOARD, Z_BACK, 0, r=BOARD_R)
     for x, y in CAPS:
         board += rod(x, y, CAP_R, 0, CAP_H) + rod(x, y, CAP_R, Z_BACK, Z_BACK - CAP_H)
@@ -261,32 +293,56 @@ def reference_parts():
         pdb_board += block(x - 6, y - 5.5, x + 6, y + 5.5, Z_PDB_TOP, Z_PDB_TOP - 10)
     pdb_board += block(*J6, Z_PDB_TOP, Z_PDB_TOP - 8.5)
     pdb_board += block(*J6_PINS, Z_PDB, Z_PDB + 1.8)  # pin tails and solder
-    return {"matrix board": board, "PDB": pdb_board, "fan": FAN_SOLID}
+    for x, y in BUTTONS:  # the switches' stems
+        pdb_board += block(x + 1.21, y - 1, SW_TIP, y + 1, Z_PDB_TOP, Z_PDB_TOP - 1.8)
+    return {"matrix board": board, "PDB": pdb_board, "fan": fan}
 
 
-if __name__ == "__main__":
-    parts = {"back shell": back_shell(), "front ring": front_ring(), "fan cover": fan_cover(),
-             **reference_parts()}
+def check_and_write(name, fan, left, shared):
+    """Checks one version of the enclosure, around one fan, and writes it: the
+    STEP with every part, and STL files of the parts only it has."""
+    own = {"back shell": back_shell(fan), "fan cover": fan_cover(left)}
+    parts = {**own, **shared, **reference_parts(fan)}
     # Each printed part is one piece. A failed union leaves loose pieces and
     # makes the overlap check below pass on almost nothing.
-    for name in ("back shell", "front ring", "fan cover"):
-        assert len(parts[name].solids()) == 1, f"{name} is in {len(parts[name].solids())} pieces"
+    for part, pieces in (("back shell", 1), ("front ring", 1), ("fan cover", 1), ("button pins", len(BUTTONS))):
+        assert len(parts[part].solids()) == pieces, f"{name}: {part} is in {len(parts[part].solids())} pieces"
     # Parts may touch but must not overlap
     names = list(parts)
     for i, a in enumerate(names):
         for b in names[i + 1:]:
             overlap = (parts[a] & parts[b]).volume
-            assert overlap < 1e-3, f"{a} and {b} overlap by {overlap:.2f} mm³"
-    for name, part in parts.items():
-        part.label = name
-    out = Path(__file__).with_suffix(".step")
+            assert overlap < 1e-3, f"{name}: {a} and {b} overlap by {overlap:.2f} mm³"
+    # The printed fan pocket was too tight across: the fan has room to move sideways
+    for dx in (-FAN_ROOM_X + 0.05, FAN_ROOM_X - 0.05):
+        assert (Pos(dx, 0, 0) * fan & parts["back shell"]).volume < 1e-3, f"{name}: fan moved {dx} mm hits the shell"
+    # Each pin, pushed in a little past the gap, meets its switch's stem
+    for pin in parts["button pins"].solids():
+        assert (Pos(-BUTTON_GAP - 0.1, 0, 0) * pin & parts["PDB"]).volume > 0, "a pin misses its switch"
+    for label, part in parts.items():
+        part.label = label
+    out = Path(__file__).with_name(name + ".step")
     export_step(Compound(children=list(parts.values())), out)
-    # The printed parts as STL, turned to print and standing on Z = 0: the shell
-    # and the cover with their back faces down, the ring with its front face down.
-    for name, turn in (("back shell", Rot()), ("front ring", Rot(0, 180, 0)), ("fan cover", Rot())):
-        part = turn * parts[name]
+    write_stl(own, "" if name == "enclosure" else name.removeprefix("enclosure"))
+    print(f"wrote {out}")
+
+
+def write_stl(parts, suffix=""):
+    """The printed parts as STL, turned to print and standing on Z = 0: the shell
+    and the cover with their back faces down, the ring with its front face down,
+    the pins on their flat tops."""
+    turns = {"back shell": Rot(), "front ring": Rot(0, 180, 0), "fan cover": Rot(), "button pins": Rot(180, 0, 0)}
+    for name, part in parts.items():
+        part = turns[name] * part
         part = Pos(0, 0, -part.bounding_box().min.Z) * part
-        export_stl(part, out.with_name(name.replace(" ", "_") + ".stl"), tolerance=0.01)
+        export_stl(part, Path(__file__).with_name(name.replace(" ", "_") + suffix + ".stl"), tolerance=0.01)
+
+
+if __name__ == "__main__":
+    shared = {"front ring": front_ring(), "button pins": button_pins()}
+    write_stl(shared)
+    check_and_write("enclosure", FAN_SOLID, False, shared)
+    check_and_write("enclosure_left_fan", LEFT_FAN, True, shared)
     depth = RING - (Z_OUTSIDE - COVER)
-    print(f"wrote {out}: {OUTER[2] - OUTER[0]:.1f} x {OUTER[3] - OUTER[1]:.1f} mm without the ear, "
+    print(f"{OUTER[2] - OUTER[0]:.1f} x {OUTER[3] - OUTER[1]:.1f} mm without the ear, "
           f"{depth:.1f} mm deep, the front caps {CAP_H - RING:.1f} mm proud of the ring")

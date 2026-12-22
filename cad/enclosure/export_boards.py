@@ -2,12 +2,13 @@
 """Exports the matrix board and the PDB from KiCad as STEP, placed where
 enclosure.py puts them, into boards.step: import it into Onshape next to
 enclosure.step and the parts line up. Then reports where a real part collides
-with the back shell or the fan, which the simple blocks in enclosure.py can miss.
+with either back shell or either fan, which the simple blocks in enclosure.py
+can miss.
 
 Most parts need the KiCad 3D model library in /usr/share/kicad/3dmodels (Arch:
 kicad-library-3d); the JLCPCB and Espressif models come from kicad-libs/. Run:
 
-    uv run --python 3.13 --with build123d python cad/enclosure/export_boards.py
+    uv run --python 3.13 --with 'build123d<0.15' python cad/enclosure/export_boards.py
 """
 
 import os
@@ -91,7 +92,8 @@ def main():
         missing = sorted(set(missing))
         print(f"{len(missing)} 3D models not found, those parts are missing:", ", ".join(missing))
 
-    walls = {"back shell": enclosure.back_shell(), "fan": enclosure.reference_parts()["fan"]}
+    walls = {"back shell": enclosure.back_shell(), "fan": enclosure.FAN_SOLID,
+             "left fan's back shell": enclosure.back_shell(enclosure.LEFT_FAN), "left fan": enclosure.LEFT_FAN}
     clashes = 0
     for board in (matrix, pdb):
         for part in board.children:
@@ -102,7 +104,7 @@ def main():
                     print(f"{board.label} {part.label} runs into the {wall} by {overlap.volume:.2f} mm³ "
                           f"at board x {c.X:.1f}, y {-c.Y:.1f}, depth {c.Z:.1f}")
                     clashes += 1
-    print(f"{clashes} clashes" if clashes else "no part runs into the back shell or the fan")
+    print(f"{clashes} clashes" if clashes else "no part runs into either back shell or fan")
 
 
 if __name__ == "__main__":

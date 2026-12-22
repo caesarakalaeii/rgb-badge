@@ -167,24 +167,25 @@ node firmware/bringup/sim/test_sim.mjs       # end to end: server, build, menu a
 
 ### Enclosure
 
-`cad/enclosure/enclosure.py` writes `cad/enclosure/enclosure.step`: a back shell, a front ring and a fan cover to print, with the matrix board and its caps and the PDB as reference blocks, and the real fan from `cad/enclosure/fan.step` (the right-hand fan, drawn in Onshape), as a starting point for editing in Onshape. A MacBook Pro blower fan sits behind the PDB's lower half and draws fresh air through the side walls and the fan cover. It blows that air up past the PDB's parts, round a rounded corner at the top, and down a 4 mm channel, sealed along the PDB's edges, along the back of the whole matrix and out through the bottom wall ([ADR 0007](docs/adr/0007-active-cooling-and-enclosure.md)). The script checks that each printed part is one piece and that no parts overlap, and writes the printed parts as STL in print orientation (`back_shell.stl` and `fan_cover.stl` back face down, `front_ring.stl` front face down). The shell needs supports under the PDB posts, the wall below the PDB and the fan plate.
+`cad/enclosure/enclosure.py` writes `cad/enclosure/enclosure.step`: a back shell, a front ring, a fan cover and three button pins to print, with the matrix board and its caps and the PDB as reference blocks, and the real fan from `cad/enclosure/fan.step` (the right-hand fan, drawn in Onshape), as a starting point for editing in Onshape. The laptop's left-hand fan is the mirror image; `cad/enclosure/enclosure_left_fan.step` is the same badge around that fan, with its own `back_shell_left_fan.stl` and `fan_cover_left_fan.stl`. The front ring and the pins fit both. A MacBook Pro blower fan sits behind the PDB's lower half and draws fresh air through the side walls and the fan cover. It blows that air up past the PDB's parts, round a rounded corner at the top, and down a 4 mm channel, sealed along the PDB's edges, along the back of the whole matrix and out through the bottom wall ([ADR 0007](docs/adr/0007-active-cooling-and-enclosure.md)). The script checks, for both fans, that each printed part is one piece and that no parts overlap, and writes the printed parts as STL in print orientation (`back_shell.stl` and `fan_cover.stl` back face down, `front_ring.stl` front face down, `button_pins.stl`, all three pins, on their flat tops). The pins are loose plungers that reach the PDB's side buttons through the holes in the right wall; put them in from inside before the PDB, flange inwards. If a press does nothing or a pin rattles, turn `BUTTON_GAP`. The fan has 0.8 mm of room on each side, 0.3 mm above and below. The shell needs supports under the PDB posts, the wall below the PDB and the fan plate.
 
 ```bash
-uv run --python 3.13 --with build123d python cad/enclosure/enclosure.py
+uv run --python 3.13 --with 'build123d<0.15' python cad/enclosure/enclosure.py
 ```
 
-`cad/enclosure/orca/` holds OrcaSlicer profiles for an Anet E12 (300 × 300 mm bed, 0.4 mm nozzle, Bowden, Marlin) and PLA: 0.2 mm layers, 3 walls, tree supports only where parts hang in the air. Orca has no Anet profiles of its own; the files also import into the Orca app. Slicing the shell, then the ring and cover together:
+`cad/enclosure/orca/` holds OrcaSlicer profiles for an Anet E12 (300 × 300 mm bed, 0.4 mm nozzle, Bowden, Marlin) and PLA: 0.2 mm layers, 3 walls, tree supports only where parts hang in the air. Orca has no Anet profiles of its own; the files also import into the Orca app. Slicing the shell (and the left fan's), then the ring, the cover and the pins together (swap in `fan_cover_left_fan.stl` for the left fan):
 
 ```bash
 cd cad/enclosure
 orca-slicer --load-settings "orca/anet_e12_machine.json;orca/anet_e12_process.json" --load-filaments orca/anet_e12_filament.json --arrange 1 --orient 0 --slice 0 --outputdir gcode/shell back_shell.stl
-orca-slicer --load-settings "orca/anet_e12_machine.json;orca/anet_e12_process.json" --load-filaments orca/anet_e12_filament.json --arrange 1 --orient 0 --slice 0 --outputdir gcode/ring_cover front_ring.stl fan_cover.stl
+orca-slicer --load-settings "orca/anet_e12_machine.json;orca/anet_e12_process.json" --load-filaments orca/anet_e12_filament.json --arrange 1 --orient 0 --slice 0 --outputdir gcode/shell_left_fan back_shell_left_fan.stl
+orca-slicer --load-settings "orca/anet_e12_machine.json;orca/anet_e12_process.json" --load-filaments orca/anet_e12_filament.json --arrange 1 --orient 0 --slice 0 --outputdir gcode/ring_cover front_ring.stl fan_cover.stl button_pins.stl
 ```
 
-`cad/enclosure/export_boards.py` exports both boards from KiCad with their 3D models, placed where the enclosure puts them, into `cad/enclosure/boards.step`, and reports any real part that runs into the shell or the fan. The matrix gets its tall parts only, not the LEDs and 0603 caps. Most models come from the KiCad 3D library in `/usr/share/kicad/3dmodels` (Arch: `kicad-library-3d`); the library has none for the VH and CLIK-Mate connectors, the PDB's buttons and one QFN, so those parts are missing.
+`cad/enclosure/export_boards.py` exports both boards from KiCad with their 3D models, placed where the enclosure puts them, into `cad/enclosure/boards.step`, and reports any real part that runs into either shell or either fan. The matrix gets its tall parts only, not the LEDs and 0603 caps. Most models come from the KiCad 3D library in `/usr/share/kicad/3dmodels` (Arch: `kicad-library-3d`); the library has none for the VH and CLIK-Mate connectors, the PDB's buttons and one QFN, so those parts are missing.
 
 ```bash
-uv run --python 3.13 --with build123d python cad/enclosure/export_boards.py
+uv run --python 3.13 --with 'build123d<0.15' python cad/enclosure/export_boards.py
 ```
 
 ## Hardware Architecture
