@@ -97,7 +97,9 @@ straight-through cable. Matrix pin *n* carries DATA(9−*n*):
 | 9 V × 3 A | 27 W | ~24 W | ~4.8 A |
 | 5 V only | — | — | LEDs off |
 
-The full white array would draw 38 A, so the firmware always caps brightness.
+The full white array would draw 45 A (5.85 mA per colour, measured on one
+lane on 2026-12-19; the design assumed 5 mA and 38 A), so the firmware
+always caps brightness.
 It caps to the negotiated contract, the INA226 reading and the temperature,
 whichever is lowest.
 
@@ -154,10 +156,14 @@ USB, which leaves **31**. All 31 are allocated:
 | Buttons 2, 3 | 47, 48 | 2 |
 
 - microSD runs 1-bit. That gives about 5 MB/s against the 0.46 MB/s that 60 FPS
-  video needs.
+  video needs. Measured on 2026-12-19 with a 128 GB card: 4.7 MB/s reading
+  and 3.6 MB/s writing at a 40 MHz bus clock, half of that at 20 MHz. The
+  card has to be FAT32: the prebuilt ESP-IDF libraries come without exFAT.
 - If pins run short, move the buttons and the buck enable to an I²C expander
   such as a TCA9534.
-- The WR clock pin may come free if the driver allows leaving it unassigned.
+- The WR clock pin cannot come free: the i80 driver (ESP-IDF 5.5) refuses to
+  start without a pin for WR and one for D/C. Both are given GPIO8, which
+  works (bring-up, 2026-12-19); no further pin is needed.
 
 ## 4. Peripherals
 
@@ -279,15 +285,57 @@ shell).
   1. 3.3 V rail and USB enumeration. The flash arrives blank, so a fresh board
      drops off USB and comes back every ~2.5 s until it is flashed.
      `firmware/bringup` (`cd firmware/bringup && pio run -t upload && pio
-     device monitor`) then checks the I²C bus, the IMU and the microphone. It
-     prints one line per second: missing and extra I²C addresses, how often
-     SDA and SCL sit low while the bus is idle (it should be never), an
-     accelerometer, gyro and temperature sample, the mic level, and running
-     I²C error and WHO_AM_I counters. It never drives GPIO45, so the LED rail
-     stays off.
-  2. PD contract at 9, 20 and 28 V.
+     device monitor`) then checks the I²C bus, the IMU and the microphone. At
+     boot it dumps the AP33772S registers at 0x52 and 0x70. It then prints one
+     line per second: missing and extra I²C addresses, how often SDA, SCL and
+     IRQ sit low while the bus is idle (it should be never) with the first
+     SDA and IRQ edges, an accelerometer, gyro and temperature sample, the mic
+     level, the AP33772S's voltage and current, the 5 V rail's voltage and
+     current from the INA226, both TMP102 temperatures, and running I²C
+     error and IMU register-readback counters. It
+     drives GPIO45 only on the `e` command of step 3, so the LED rail stays
+     off otherwise. Status: the AP33772S
+     fails to start after a hot plug into a live 5 V port and starts cleanly
+     on a PD charger; see [`pdb-bringup-u2.md`](pdb-bringup-u2.md). The IMU
+     and the microphone answer and read sensibly (2026-12-19). The fan
+     raises the microphone's level by 34 dB, in every octave band (the
+     probe's `s` command prints them). Talking 10 to 20 cm away (about 80 dB
+     SPL at the port) still shows, by 3 to 11 dB in the bands from 125 Hz
+     to 1 kHz; nothing was seen from 2 kHz up. The noise is steady within
+     0.5 dB while the badge lies still. All three axes of the IMU read 1 g
+     within 2 %. What to do about the fan's noise is open. The
+     microSD socket reads and writes (`c`, `C`; 2026-12-19).
+  2. PD contract at 9, 20 and 28 V. The probe lists the source's PDOs (`p`)
+     and requests a fixed one (`r<n>`, never above 28 V). A charger's cable
+     carries no USB data, so the probe also reports and takes commands over
+     Wi-Fi, on TCP port 23; see the tools section of
+     [`pdb-bringup-u2.md`](pdb-bringup-u2.md). Status: 9, 12, 15 and 20 V
+     negotiated on one board from a 20 V, 3 A charger on 2026-12-17
+     (20 V from the power bank as well), by the
+     AP33772S's own voltage reading, and 20.1 V on a meter at the 20 V
+     step. 28 V is open: it needs a 240 W cable, which is not at hand.
   3. The 5 V rail, first into an electronic load (5 → 25 A, efficiency and
-     temperature), then into the matrix.
-  4. One lane, then all 8 at 60 FPS.
+     temperature), then into the matrix. No electronic load is at hand, so
+     the order is: no load first, then the matrix. The probe's `e` command
+     turns the buck on for 30 s at a time, `o` turns it off; it refuses
+     below a 9 V contract and switches off on over-current, over-temperature
+     or a failed sensor read. Status: on 2026-12-17 the buck regulated at
+     5.0 V without a load from a 9 V and a 20 V contract on one board (by
+     the INA226 and a meter). On the scope it comes up in 6 ms without
+     overshoot; without a load it ripples by 70 mV from 20 V (bursts, 60
+     per second) and by under 10 mV from 9 V. On 2026-12-19 it fed the
+     idle matrix on a second board: 1.45 A at 5.0 V, ripple about 10 mV,
+     +2.8 K next to the buck after 2 minutes. More load needs step 4.
+  4. One lane, then all 8 at 60 FPS. The probe drives lane 1 through the RMT
+     peripheral: `k` runs a bar down it, `w<n>` shows it white at a level.
+     Status: on 2026-12-19 lane 1 took data and loaded the rail to 3.3 A
+     at 4.98 V; the bar ran cleanly and the white was even. With the fan
+     running (100 µF at its connector) the rail stays within 9 mV at that
+     load, and a 1.4 A step moves it by less than 15 mV. The same day all
+     eight lanes took data through LCD_CAM, each drawing what the model
+     expects, and a moving bar on all lanes held 60 frames per second.
+     From the 20 V contract the rail then carried 8.85 A at 5.00 V. By the
+     AP33772S's input reading 83 % of the power arrives on the rail; that
+     figure is not trusted yet and needs an independent measurement.
   5. Calibrate the power model against the INA226.
   6. A thermal soak to set the sustained cap.
