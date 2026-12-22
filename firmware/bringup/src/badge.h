@@ -1,0 +1,238 @@
+// The badge's own mode: one app at a time on the matrix (src/apps.h lists
+// them) and a menu for choosing the app and the settings. In an app all
+// three buttons are the app's; holding the middle one for BADGE_MENU_HOLD_S
+// opens the menu. In the menu the top and bottom buttons move the cursor
+// and the middle one chooses. No Arduino dependency: the badge
+// (src/main.cpp), the browser simulator (sim/sim.cpp) and test/test_pd.cpp
+// run the same code (docs/adr/0008).
+#pragma once
+#include "apps.h"
+#include "badge_app.h"
+
+// Memory for an app's state, from the platform. fast: internal RAM if it
+// can be spared.
+void *badge_alloc(size_t bytes, bool fast);
+void badge_free(void *p);
+
+// Brightness in quarters of each app's own: 4 is as tuned, 8 twice that,
+// and nothing ever goes above LED_MAX_LEVEL.
+constexpr int BADGE_LEVELS = 8, BADGE_TUNED = 4;
+constexpr float BADGE_MENU_HOLD_S = 5;   // the middle button held this long in an app opens the menu
+constexpr float BADGE_MENU_IDLE_S = 15;  // the menu closes after this long without a button
+constexpr int BADGE_MAX_APPS = 32;       // room for best scores in the settings
+static_assert(BADGE_APP_COUNT <= BADGE_MAX_APPS, "BadgeSettings::best has no room for more apps");
+
+// What the platform keeps over a power cycle. wifi: the platform may join
+// its network (docs/adr/0011). It sits in what was padding, so settings
+// stored before it still load, as long as the size stays.
+struct BadgeSettings {
+  uint8_t app, brightness, sound, wifi;
+  uint16_t best[BADGE_MAX_APPS];
+};
+static_assert(sizeof(BadgeSettings) == 4 + 2 * BADGE_MAX_APPS, "a new size drops every badge's stored settings");
+constexpr BadgeSettings BADGE_DEFAULTS = {0, BADGE_TUNED, 1, 0, {}};
+
+// The menu's lines: a heading for each group with its apps (by index), then
+// the settings under their own heading.
+enum : int8_t { BADGE_LINE_SHOW = -1, BADGE_LINE_PLAY = -2, BADGE_LINE_SET = -3, BADGE_LINE_LIGHT = -4, BADGE_LINE_SOUND = -5,
+                BADGE_LINE_WIFI = -6 };
+constexpr int BADGE_LINES_MAX = BADGE_APP_COUNT + 6;
+// Nine lines of BADGE_MENU_LINE LEDs fit from BADGE_MENU_TOP; the list scrolls
+// to keep the cursor in the middle. Colours of LED_MAX_LEVEL at the tuned
+// brightness, red, green, blue.
+constexpr int BADGE_MENU_TOP = 1, BADGE_MENU_LINE = 7, BADGE_MENU_ROWS = 9;
+constexpr uint8_t BADGE_GREY[3] = {5, 5, 5}, BADGE_LIME[3] = {9, 16, 0}, BADGE_AMBER[3] = {16, 7, 0},
+                  BADGE_HEAD[3] = {7, 3, 0}, BADGE_RULE[3] = {2, 1, 0};
+
+struct Badge {
+  BadgeSettings set;
+  bool menu, edit;  // the menu is open; its LIGHT line is being changed
+  uint8_t sel;      // the menu line under the cursor
+  uint8_t held;     // the buttons held at the last frame
+  uint8_t swallow;  // buttons whose release is not the app's: they chose it in the menu
+  float hold;       // seconds the middle button has been held in the app
+  float idle;       // seconds without a button in the menu
+  uint32_t seed;
+  void *state;      // the running app's
+  bool live;        // the app in set.app has been started
+};
+
+inline float badge_scale(const Badge &b) { return b.set.brightness / (float)BADGE_TUNED; }
+
+inline int badge_lines(int8_t lines[BADGE_LINES_MAX]) {
+  int n = 0;
+  for (int group = BADGE_SHOW; group <= BADGE_PLAY; group++) {
+    lines[n++] = group == BADGE_SHOW ? BADGE_LINE_SHOW : BADGE_LINE_PLAY;
+    for (int i = 0; i < BADGE_APP_COUNT; i++)
+      if (BADGE_APPS[i].group == group) lines[n++] = (int8_t)i;
+  }
+  lines[n++] = BADGE_LINE_SET, lines[n++] = BADGE_LINE_LIGHT, lines[n++] = BADGE_LINE_SOUND, lines[n++] = BADGE_LINE_WIFI;
+  return n;
+}
+
+inline bool badge_heading(int8_t line) { return line <= BADGE_LINE_SHOW && line >= BADGE_LINE_SET; }
+
+// The menu line of an app (an index) or a setting (BADGE_LINE_*).
+inline uint8_t badge_line_of(int8_t what) {
+  int8_t lines[BADGE_LINES_MAX];
+  int n = badge_lines(lines);
+  for (int i = 0; i < n; i++)
+    if (lines[i] == what) return (uint8_t)i;
+  return 1;
+}
+
+// The index of the app with that name, -1 if there is none.
+inline int badge_app_index(const char *name) {
+  for (int i = 0; i < BADGE_APP_COUNT; i++)
+    if (!strcmp(BADGE_APPS[i].name, name)) return i;
+  return -1;
+}
+
+inline void badge_stop(Badge &b) {
+  badge_free(b.state);
+  b.state = nullptr, b.live = false;
+}
+
+// Starts the app in b.set.app on fresh, zeroed state. False if there is no memory for it.
+inline bool badge_start(Badge &b) {
+  badge_stop(b);
+  const BadgeApp &app = BADGE_APPS[b.set.app];
+  if (app.bytes) {
+    if (!(b.state = badge_alloc(app.bytes, app.fast))) return false;
+    memset(b.state, 0, app.bytes);
+  }
+  if (app.start) app.start(b.state, b.seed);
+  return b.live = true;
+}
+
+// Starts with the settings in b.set, put right if the store held nonsense.
+// False if there was no memory for the app: the menu is open then.
+inline bool badge_begin(Badge &b, uint32_t seed) {
+  if (b.set.app >= BADGE_APP_COUNT) b.set.app = BADGE_DEFAULTS.app;
+  b.set.brightness = b.set.brightness < 1 ? 1 : b.set.brightness > BADGE_LEVELS ? BADGE_LEVELS : b.set.brightness;
+  b.set.sound = b.set.sound != 0;
+  b.set.wifi = b.set.wifi != 0;
+  b.held = 0xFF, b.swallow = BADGE_MIDDLE;  // a button held at the start is no press, nor its release
+  b.hold = b.idle = 0, b.edit = false, b.seed = seed;
+  bool ok = badge_start(b);
+  b.menu = !ok, b.sel = badge_line_of(b.set.app);
+  return ok;
+}
+
+inline void badge_end(Badge &b) { badge_stop(b); }
+
+// Switches to an app from outside the menu (the platform does, when a
+// stream starts). False if there is no memory for it: the menu opens.
+inline bool badge_choose(Badge &b, int app) {
+  b.set.app = (uint8_t)app;
+  b.edit = false, b.sel = badge_line_of((int8_t)app);
+  b.menu = !badge_start(b);
+  return !b.menu;
+}
+
+// The menu's answer to the buttons pressed in this frame.
+inline void badge_menu(Badge &b, uint8_t pressed, float dt) {
+  b.idle = pressed ? 0 : b.idle + dt;
+  if (b.idle > BADGE_MENU_IDLE_S && b.live) {
+    b.menu = b.edit = false;
+    return;
+  }
+  int down = (pressed & BADGE_BOTTOM ? 1 : 0) - (pressed & BADGE_TOP ? 1 : 0);
+  if (b.edit) {
+    int level = b.set.brightness - down;  // the top button is brighter
+    b.set.brightness = level < 1 ? 1 : level > BADGE_LEVELS ? BADGE_LEVELS : level;
+    if (pressed & BADGE_MIDDLE) b.edit = false;
+    return;
+  }
+  int8_t lines[BADGE_LINES_MAX];
+  int n = badge_lines(lines);
+  if (down)
+    do b.sel = (uint8_t)((b.sel + down + n) % n);
+    while (badge_heading(lines[b.sel]));
+  if (!(pressed & BADGE_MIDDLE)) return;
+  int8_t line = lines[b.sel];
+  if (line == BADGE_LINE_LIGHT) {
+    b.edit = true;
+  } else if (line == BADGE_LINE_SOUND) {
+    b.set.sound = !b.set.sound;
+  } else if (line == BADGE_LINE_WIFI) {
+    b.set.wifi = !b.set.wifi;
+  } else if (line >= 0) {
+    if (line != b.set.app || !b.live) {
+      b.set.app = (uint8_t)line;
+      if (!badge_start(b)) return;
+    }
+    b.menu = false;
+  }
+}
+
+inline void badge_menu_draw(const Badge &b, BadgeGrb grb) {
+  memset(grb, 0, sizeof(BadgeGrb));
+  int8_t lines[BADGE_LINES_MAX];
+  int n = badge_lines(lines), top = b.sel - BADGE_MENU_ROWS / 2;
+  top = top > n - BADGE_MENU_ROWS ? n - BADGE_MENU_ROWS : top;
+  top = top < 0 ? 0 : top;
+  float light = badge_scale(b);
+  uint8_t c[3];
+  for (int row = 0; row < BADGE_MENU_ROWS && top + row < n; row++) {
+    int8_t line = lines[top + row];
+    int y = BADGE_MENU_TOP + row * BADGE_MENU_LINE;
+    if (badge_heading(line)) {
+      badge_colour(light, BADGE_HEAD, c);
+      int x = badge_text(grb, 0, y, line == BADGE_LINE_SHOW ? "SHOW" : line == BADGE_LINE_PLAY ? "PLAY" : "SET", c);
+      badge_colour(light, BADGE_RULE, c);
+      for (x += 1; x < LED_W; x++) led_set(grb, x, y + 2, c);
+      continue;
+    }
+    bool at = top + row == b.sel;
+    badge_colour(light, at ? BADGE_LIME : BADGE_GREY, c);
+    if (at) badge_text(grb, 0, y, ">", c);
+    badge_text(grb, 4, y, line >= 0 ? BADGE_APPS[line].name : line == BADGE_LINE_LIGHT ? "LIGHT" : line == BADGE_LINE_SOUND ? "SOUND" : "WIFI", c);
+    char level[2] = {(char)('0' + b.set.brightness), 0};
+    bool on = line == BADGE_LINE_SOUND ? b.set.sound : b.set.wifi;
+    const char *value = line == BADGE_LINE_LIGHT ? level : line < BADGE_LINE_LIGHT ? (on ? "ON" : "OFF") : "";
+    if (at && b.edit) badge_colour(light, BADGE_AMBER, c);
+    badge_text(grb, LED_W - badge_text_width(value), y, value, c);  // flush right
+  }
+}
+
+// One frame: the buttons, then the menu or the app, drawn into grb.
+inline void badge_frame(Badge &b, const BadgeInput &in, BadgeGrb grb) {
+  float dt = in.dt < 0.005f ? 0.005f : in.dt < 0.05f ? in.dt : 0.05f;  // also a NaN
+  b.seed = b.seed * 1664525u + 1013904223u + in.seed;
+  uint8_t pressed = in.buttons & ~b.held, released = b.held & ~in.buttons;
+  b.held = in.buttons;
+  if (b.menu) {
+    badge_menu(b, pressed, dt);
+    if (!b.menu && in.buttons & BADGE_MIDDLE) b.swallow = BADGE_MIDDLE;
+  } else {
+    // A short middle press is the app's, on its release; a long one opens the menu.
+    if (released & BADGE_MIDDLE && !(b.swallow & BADGE_MIDDLE)) pressed |= BADGE_MIDDLE;
+    else pressed &= ~BADGE_MIDDLE;
+    if (released & BADGE_MIDDLE) b.swallow = 0;
+    b.hold = in.buttons & BADGE_MIDDLE ? b.hold + dt : 0;
+    if (b.hold >= BADGE_MENU_HOLD_S) b.menu = true, b.edit = false, b.sel = badge_line_of(b.set.app), b.idle = b.hold = 0;
+  }
+  if (b.menu || !b.live) {
+    badge_menu_draw(b, grb);
+  } else {
+    BadgeFrame f = {dt, {in.acc[0], in.acc[1], in.acc[2]}, {in.gyro[0], in.gyro[1], in.gyro[2]},
+                    b.set.sound ? in.sound : nullptr, b.set.sound ? in.sound_n : 0, (uint8_t)(in.buttons & ~b.swallow),
+                    pressed, badge_scale(b), &b.set.best[b.set.app], 0, in.picture};
+    BADGE_APPS[b.set.app].frame(b.state, f, grb);
+    int level = b.set.brightness + (f.light_step > 0) - (f.light_step < 0);
+    b.set.brightness = level < 1 ? 1 : level > BADGE_LEVELS ? BADGE_LEVELS : level;
+  }
+  if (!b.menu && b.hold > 0.5f) {  // how much longer to hold for the menu, along the top row
+    uint8_t c[3];
+    badge_colour(badge_scale(b), BADGE_LIME, c);
+    for (int x = 0; x < LED_W * b.hold / BADGE_MENU_HOLD_S; x++) led_set(grb, x, 0, c);
+  }
+  // Whatever an app draws, no colour goes above LED_MAX_LEVEL: badge_max_amps() counts on it.
+  for (int lane = 0; lane < LANES; lane++)
+    for (int i = 0; i < LANE_LEDS * 3; i++)
+      if (grb[lane][i] > LED_MAX_LEVEL) grb[lane][i] = LED_MAX_LEVEL;
+}
+
+// The most the badge's mode can add to the rail's current: every LED white at LED_MAX_LEVEL.
+inline double badge_max_amps() { return LED_W * LED_H * 3 * LED_MAX_LEVEL * LED_MA_PER_COLOUR / 255 / 1000; }

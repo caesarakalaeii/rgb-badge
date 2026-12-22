@@ -1,0 +1,285 @@
+diff --git a/doomgeneric/d_loop.c b/doomgeneric/d_loop.c
+index 1939dbd..ad7e638 100644
+--- a/doomgeneric/d_loop.c
++++ b/doomgeneric/d_loop.c
+@@ -18,6 +18,7 @@
+ 
+ #include <stdlib.h>
+ #include <string.h>
++#include "z_zone.h"
+ 
+ #include "doomfeatures.h"
+ 
+@@ -57,7 +58,7 @@ typedef struct
+ // from all players.
+ //
+ 
+-static ticcmd_set_t ticdata[BACKUPTICS];
++static ticcmd_set_t *ticdata;  // badge: in the zone (PSRAM), D_InitNetGame
+ 
+ // The index of the next tic to be made (with a call to BuildTiccmd).
+ 
+@@ -452,6 +453,8 @@ void D_StartNetGame(net_gamesettings_t *settings,
+ boolean D_InitNetGame(net_connect_data_t *connect_data)
+ {
+     boolean result = false;
++
++    ticdata = Z_MallocZero(BACKUPTICS * sizeof(*ticdata));
+ #ifdef FEATURE_MULTIPLAYER
+     net_addr_t *addr = NULL;
+     int i;
+diff --git a/doomgeneric/info.c b/doomgeneric/info.c
+index 9389e84..dac52c8 100644
+--- a/doomgeneric/info.c
++++ b/doomgeneric/info.c
+@@ -124,7 +124,8 @@ void A_SpawnFly();
+ void A_BrainExplode();
+ 
+ 
+-state_t	states[NUMSTATES] = {
++state_t *states;  // badge: copies in the zone (PSRAM), P_Init
++const state_t states_init[NUMSTATES] = {
+     {SPR_TROO,0,-1,{NULL},S_NULL,0,0},	// S_NULL
+     {SPR_SHTG,4,0,{A_Light0},S_NULL,0,0},	// S_LIGHTDONE
+     {SPR_PUNG,0,1,{A_WeaponReady},S_PUNCH,0,0},	// S_PUNCH
+@@ -1095,7 +1096,8 @@ state_t	states[NUMSTATES] = {
+ };
+ 
+ 
+-mobjinfo_t mobjinfo[NUMMOBJTYPES] = {
++mobjinfo_t *mobjinfo;
++const mobjinfo_t mobjinfo_init[NUMMOBJTYPES] = {
+ 
+     {		// MT_PLAYER
+ 	-1,		// doomednum
+diff --git a/doomgeneric/info.h b/doomgeneric/info.h
+index 648b518..c511e68 100644
+--- a/doomgeneric/info.h
++++ b/doomgeneric/info.h
+@@ -1153,7 +1153,8 @@ typedef struct
+     int misc2;
+ } state_t;
+ 
+-extern state_t	states[NUMSTATES];
++extern state_t	*states;
++extern const state_t states_init[NUMSTATES];
+ extern char *sprnames[];
+ 
+ typedef enum {
+@@ -1326,6 +1327,7 @@ typedef struct
+ 
+ } mobjinfo_t;
+ 
+-extern mobjinfo_t mobjinfo[NUMMOBJTYPES];
++extern mobjinfo_t *mobjinfo;
++extern const mobjinfo_t mobjinfo_init[NUMMOBJTYPES];
+ 
+ #endif
+diff --git a/doomgeneric/p_setup.c b/doomgeneric/p_setup.c
+index 00306e8..cc7f657 100644
+--- a/doomgeneric/p_setup.c
++++ b/doomgeneric/p_setup.c
+@@ -20,6 +20,7 @@
+ 
+ 
+ #include <math.h>
++#include <string.h>
+ 
+ #include "z_zone.h"
+ 
+@@ -846,6 +847,8 @@ P_SetupLevel
+ //
+ void P_Init (void)
+ {
++    states = memcpy(Z_Malloc(sizeof(states_init), PU_STATIC, NULL), states_init, sizeof(states_init));
++    mobjinfo = memcpy(Z_Malloc(sizeof(mobjinfo_init), PU_STATIC, NULL), mobjinfo_init, sizeof(mobjinfo_init));
+     P_InitSwitchList ();
+     P_InitPicAnims ();
+     R_InitSprites (sprnames);
+diff --git a/doomgeneric/r_bsp.c b/doomgeneric/r_bsp.c
+index 9a78812..8394d0c 100644
+--- a/doomgeneric/r_bsp.c
++++ b/doomgeneric/r_bsp.c
+@@ -43,7 +43,7 @@ line_t*		linedef;
+ sector_t*	frontsector;
+ sector_t*	backsector;
+ 
+-drawseg_t	drawsegs[MAXDRAWSEGS];
++drawseg_t	*drawsegs;  // badge: in the zone (PSRAM), R_Init
+ drawseg_t*	ds_p;
+ 
+ 
+diff --git a/doomgeneric/r_bsp.h b/doomgeneric/r_bsp.h
+index 1723e68..4c7d49f 100644
+--- a/doomgeneric/r_bsp.h
++++ b/doomgeneric/r_bsp.h
+@@ -39,7 +39,7 @@ extern boolean		markceiling;
+ 
+ extern boolean		skymap;
+ 
+-extern drawseg_t	drawsegs[MAXDRAWSEGS];
++extern drawseg_t	*drawsegs;
+ extern drawseg_t*	ds_p;
+ 
+ extern lighttable_t**	hscalelight;
+diff --git a/doomgeneric/r_main.c b/doomgeneric/r_main.c
+index 22278fe..76bcf40 100644
+--- a/doomgeneric/r_main.c
++++ b/doomgeneric/r_main.c
+@@ -34,6 +34,7 @@
+ 
+ #include "r_local.h"
+ #include "r_sky.h"
++#include "z_zone.h"
+ 
+ 
+ 
+@@ -90,7 +91,7 @@ angle_t			clipangle;
+ // maps the visible view angles to screen X coordinates,
+ // flattening the arc to a flat projection plane.
+ // There will be many angles mapped to the same X. 
+-int			viewangletox[FINEANGLES/2];
++int			*viewangletox;  // badge: in the zone (PSRAM), R_Init
+ 
+ // The xtoviewangleangle[] table maps a screen pixel
+ // to the lowest viewangle that maps back to x ranges
+@@ -99,7 +100,7 @@ angle_t			xtoviewangle[SCREENWIDTH+1];
+ 
+ lighttable_t*		scalelight[LIGHTLEVELS][MAXLIGHTSCALE];
+ lighttable_t*		scalelightfixed[MAXLIGHTSCALE];
+-lighttable_t*		zlight[LIGHTLEVELS][MAXLIGHTZ];
++lighttable_t*		(*zlight)[MAXLIGHTZ];
+ 
+ // bumped light from gun blasts
+ int			extralight;			
+@@ -766,6 +767,10 @@ void R_ExecuteSetViewSize (void)
+ 
+ void R_Init (void)
+ {
++    viewangletox = Z_MallocZero(FINEANGLES/2 * sizeof(*viewangletox));
++    zlight = Z_MallocZero(LIGHTLEVELS * sizeof(*zlight));
++    drawsegs = Z_MallocZero(MAXDRAWSEGS * sizeof(*drawsegs));
++    vissprites = Z_MallocZero(MAXVISSPRITES * sizeof(*vissprites));
+     R_InitData ();
+     printf (".");
+     R_InitPointToAngle ();
+diff --git a/doomgeneric/r_main.h b/doomgeneric/r_main.h
+index c05a9a0..ee5454b 100644
+--- a/doomgeneric/r_main.h
++++ b/doomgeneric/r_main.h
+@@ -68,7 +68,7 @@ extern int		loopcount;
+ 
+ extern lighttable_t*	scalelight[LIGHTLEVELS][MAXLIGHTSCALE];
+ extern lighttable_t*	scalelightfixed[MAXLIGHTSCALE];
+-extern lighttable_t*	zlight[LIGHTLEVELS][MAXLIGHTZ];
++extern lighttable_t*	(*zlight)[MAXLIGHTZ];
+ 
+ extern int		extralight;
+ extern lighttable_t*	fixedcolormap;
+diff --git a/doomgeneric/r_plane.c b/doomgeneric/r_plane.c
+index ea1611c..5c92fd5 100644
+--- a/doomgeneric/r_plane.c
++++ b/doomgeneric/r_plane.c
+@@ -43,14 +43,14 @@ planefunction_t		ceilingfunc;
+ 
+ // Here comes the obnoxious "visplane".
+ #define MAXVISPLANES	128
+-visplane_t		visplanes[MAXVISPLANES];
++visplane_t		*visplanes;  // badge: in the zone (PSRAM), as below
+ visplane_t*		lastvisplane;
+ visplane_t*		floorplane;
+ visplane_t*		ceilingplane;
+ 
+ // ?
+ #define MAXOPENINGS	SCREENWIDTH*64
+-short			openings[MAXOPENINGS];
++short			*openings;
+ short*			lastopening;
+ 
+ 
+@@ -93,7 +93,8 @@ fixed_t			cachedystep[SCREENHEIGHT];
+ //
+ void R_InitPlanes (void)
+ {
+-  // Doh!
++    visplanes = Z_MallocZero(MAXVISPLANES * sizeof(*visplanes));
++    openings = Z_MallocZero(MAXOPENINGS * sizeof(*openings));
+ }
+ 
+ 
+diff --git a/doomgeneric/r_state.h b/doomgeneric/r_state.h
+index 2a60e2f..15390bc 100644
+--- a/doomgeneric/r_state.h
++++ b/doomgeneric/r_state.h
+@@ -105,7 +105,7 @@ extern player_t*	viewplayer;
+ // ?
+ extern angle_t		clipangle;
+ 
+-extern int		viewangletox[FINEANGLES/2];
++extern int		*viewangletox;
+ extern angle_t		xtoviewangle[SCREENWIDTH+1];
+ //extern fixed_t		finetangent[FINEANGLES/2];
+ 
+diff --git a/doomgeneric/r_things.c b/doomgeneric/r_things.c
+index 74e7369..ea1ae4e 100644
+--- a/doomgeneric/r_things.c
++++ b/doomgeneric/r_things.c
+@@ -278,7 +278,7 @@ void R_InitSpriteDefs (char** namelist)
+ //
+ // GAME FUNCTIONS
+ //
+-vissprite_t	vissprites[MAXVISSPRITES];
++vissprite_t	*vissprites;  // badge: in the zone (PSRAM), R_Init
+ vissprite_t*	vissprite_p;
+ int		newvissprite;
+ 
+diff --git a/doomgeneric/r_things.h b/doomgeneric/r_things.h
+index 256a5eb..c4dc4a8 100644
+--- a/doomgeneric/r_things.h
++++ b/doomgeneric/r_things.h
+@@ -24,7 +24,7 @@
+ 
+ #define MAXVISSPRITES  	128
+ 
+-extern vissprite_t	vissprites[MAXVISSPRITES];
++extern vissprite_t	*vissprites;
+ extern vissprite_t*	vissprite_p;
+ extern vissprite_t	vsprsortedhead;
+ 
+diff --git a/doomgeneric/z_zone.c b/doomgeneric/z_zone.c
+index 16da22b..9edd31e 100644
+--- a/doomgeneric/z_zone.c
++++ b/doomgeneric/z_zone.c
+@@ -18,6 +18,7 @@
+ 
+ 
+ #include "z_zone.h"
++#include <string.h>
+ #include "i_system.h"
+ #include "doomtype.h"
+ 
+@@ -120,6 +121,12 @@ void Z_Init (void)
+ }
+ 
+ 
++// badge: zeroed, never freed, for the tables that were arrays in internal RAM
++void *Z_MallocZero(int size)
++{
++    return memset(Z_Malloc(size, PU_STATIC, NULL), 0, size);
++}
++
+ //
+ // Z_Free
+ //
+diff --git a/doomgeneric/z_zone.h b/doomgeneric/z_zone.h
+index 526f30d..1db62d8 100644
+--- a/doomgeneric/z_zone.h
++++ b/doomgeneric/z_zone.h
+@@ -52,6 +52,7 @@ enum
+ 
+ void	Z_Init (void);
+ void*	Z_Malloc (int size, int tag, void *ptr);
++void*	Z_MallocZero (int size);
+ void    Z_Free (void *ptr);
+ void    Z_FreeTags (int lowtag, int hightag);
+ void    Z_DumpHeap (int lowtag, int hightag);

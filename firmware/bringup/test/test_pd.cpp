@@ -1,11 +1,32 @@
-// Host check of src/pd.h, src/led.h and src/spectrum.h:
-//   g++ -std=c++17 -Isrc -o /tmp/test_pd test/test_pd.cpp && /tmp/test_pd
+// Host check of src/pd.h, src/led.h, src/spectrum.h, src/fluid.h, src/mascot.h and src/badge.h:
+//   g++ -std=c++17 -O2 -Isrc -o /tmp/test_pd test/test_pd.cpp && /tmp/test_pd
 #include <cassert>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <ctime>
+#include "badge.h"
+#include "fluid.h"
 #include "led.h"
+#include "mascot.h"
 #include "pd.h"
 #include "spectrum.h"
+#include "wifi_pick.h"
+#include <string>
+
+// The badge's mode asks its platform for memory; this one counts the blocks
+// and can run out.
+static int badge_blocks;
+static bool badge_out_of_memory;
+void *badge_alloc(size_t bytes, bool) {
+  if (badge_out_of_memory) return nullptr;
+  badge_blocks++;
+  return malloc(bytes);
+}
+void badge_free(void *p) {
+  if (p) badge_blocks--;
+  free(p);
+}
 
 int main() {
   // Fixed 5 V, 3 A in an SPR slot: detect, fixed, current code 8, 50 x 100 mV.
@@ -121,5 +142,331 @@ int main() {
   spectrum_bands(acc, 1, band);
   assert(fabs(band[2] - 0.005) < 0.0002 && band[1] < 1e-4 && band[3] < 1e-4);
 
-  puts("pd.h, led.h and spectrum.h ok");
+  // Where an LED's bytes are in a frame: (0, 0) is top left as seen from
+  // the front, lane 1 is the top eight rows, and a lane snakes.
+  static uint8_t frame[LANES][LANE_LEDS * 3];
+  assert(LED_W == 40 && LED_H == 64);
+  assert(led_pixel(frame, 0, 0) == frame[0] && led_pixel(frame, 39, 0) == frame[0] + 39 * 3);
+  assert(led_pixel(frame, 39, 1) == frame[0] + 40 * 3 && led_pixel(frame, 0, 1) == frame[0] + 79 * 3);  // row 1 runs back
+  assert(led_pixel(frame, 0, 8) == frame[1] && led_pixel(frame, 0, 63) == frame[7] + 319 * 3);
+  // A picture's pixel: red, green, blue become green, red, blue, and nothing passes LED_MAX_LEVEL.
+  const uint8_t orange[3] = {200, 9, 0};
+  led_set(frame, 39, 1, orange);
+  assert(frame[0][40 * 3] == 9 && frame[0][40 * 3 + 1] == LED_MAX_LEVEL && frame[0][40 * 3 + 2] == 0 && LED_MAX_LEVEL == 16);
+
+  // The fluid. Gravity is given in g, x to the right and y down as seen
+  // from the front. Pouring from the edge that is up: all of it arrives.
+  static Fluid f;
+  fluid_clear(f);
+  while (f.n < 1500) assert(fluid_pour(f, 0, 1, 6) == 6), fluid_step(f, 0, 1);
+  auto run = [&](float gx, float gy, int steps) {
+    for (int s = 0; s < steps; s++) fluid_step(f, gx, gy);
+    for (int i = 0; i < f.n; i++)  // every particle stays inside the walls, and no number goes bad
+      assert(f.px[i] >= 1 && f.px[i] <= FLUID_NX - 1 && f.py[i] >= 1 && f.py[i] <= FLUID_NY - 1 && std::isfinite(f.pu[i] + f.pv[i]));
+  };
+  auto wet = [&](int i, int j) { return f.density[i * FLUID_NY + j] > FLUID_REST / 2; };
+  // Least-squares slope of the surface, in cells down per cell to the right.
+  auto slope = [&] {
+    double sx = 0, sy = 0, sxx = 0, sxy = 0;
+    int m = 0;
+    for (int i = 1; i < FLUID_NX - 1; i++)
+      for (int j = 1; j < FLUID_NY - 1; j++)
+        if (wet(i, j)) {
+          sx += i, sy += j, sxx += i * i, sxy += i * j, m++;
+          break;
+        }
+    return (m * sxy - sx * sy) / (m * sxx - sx * sx);
+  };
+  auto centre = [&](const float *p) {
+    double sum = 0;
+    for (int i = 0; i < f.n; i++) sum += p[i];
+    return sum / f.n;
+  };
+  // Upright and left alone it lies level in the bottom third, and is not
+  // squeezed: 1500 particles take about 1500 / FLUID_REST cells.
+  run(0, 1, 900);
+  int cells = 0;
+  for (int c = 0; c < FLUID_CELLS; c++) cells += f.type[c] == FLUID_WATER;
+  assert(f.n == 1500 && cells > 650 && cells < 850);
+  assert(fabs(slope()) < 0.06 && !wet(20, 30) && wet(1, FLUID_NY - 2) && wet(FLUID_NX - 2, FLUID_NY - 2));
+  // Its frame: the bottom row lit at full blue, the top dark, nothing above 16.
+  fluid_render(f, frame);
+  assert(led_pixel(frame, 0, 63)[2] == 16 && led_pixel(frame, 39, 63)[2] == 16 && led_pixel(frame, 20, 0)[2] == 0);
+  for (auto &lane : frame)
+    for (uint8_t value : lane) assert(value <= 16);
+  assert(fluid_max_amps() > 2.0 && fluid_max_amps() < 2.5);
+  // Tilted by 30 degrees, left side down, the surface follows: it drops by
+  // tan 30 = 0.577 cells per cell towards the right, averaged over the
+  // sloshing that is left after ten seconds.
+  run(-0.5f, 0.866f, 600);
+  double mean_slope = 0;
+  for (int s = 0; s < 160; s++) run(-0.5f, 0.866f, 1), mean_slope += slope() / 160;
+  assert(fabs(mean_slope - 0.577) < 0.1);
+  // On its left edge the water lies along that edge, upside down along the top.
+  run(-1, 0, 600);
+  assert(centre(f.px) < 9);
+  run(0, -1, 600);
+  assert(centre(f.py) < 13);
+  // Lying flat it has no gravity to follow, and nothing breaks.
+  run(0, 0, 300);
+  assert(f.n == 1500);
+  // Filling stops when the particles run out; the drain at the edge that
+  // is down empties it.
+  int poured = 0;
+  for (int s = 0; s < 600; s++) poured += fluid_pour(f, 0, 1, 6), fluid_step(f, 0, 1);
+  assert(poured == FLUID_MAX - 1500 && f.n == FLUID_MAX && fluid_pour(f, 0, 1, 6) == 0);
+  run(0, 1, 300);
+  for (int s = 0; s < FLUID_MAX / 6; s++) assert(fluid_drain(f, 0, 1, 6) == 6), fluid_step(f, 0, 1);
+  assert(f.n == 0 && fluid_drain(f, 0, 1, 6) == 0);
+  run(0, 1, 2);
+  fluid_render(f, frame);
+  for (auto &lane : frame)
+    for (uint8_t value : lane) assert(value == 0);
+
+  // The mascot. Held upright and left alone it is calm, hands away.
+  static Mascot m;
+  static uint8_t canvas[MASCOT_CW * MASCOT_CH];
+  MascotLook look;
+  mascot_begin(m);
+  auto hold = [&](float degrees, float seconds, float loud = 0, float beats_per_second = 0, float shake = 0, bool flat = false) {
+    for (int n = 0; n < seconds * 60; n++) {
+      float a = degrees * MASCOT_PI / 180, g = flat ? 0.03f : 1;
+      bool beat = beats_per_second > 0 && (int)(n * beats_per_second / 60) != (int)((n + 1) * beats_per_second / 60);
+      mascot_update(m, g * sinf(a) + (n & 1 ? shake : -shake), g * cosf(a), flat ? 1 : 0, loud, beat, 1 / 60.0f);
+    }
+  };
+  hold(0, 3);
+  assert(m.mood == MM_CALM && m.hand < 0.01f && fabsf(m.head) < 0.08f && m.strain < 0.01f);
+  // Tilted by 30 degrees either way the head turns back by as much: it stays level.
+  hold(30, 3);
+  assert(fabsf(m.head + 30 * MASCOT_PI / 180) < 0.08f && m.mood == MM_CALM);
+  hold(-30, 3);
+  assert(fabsf(m.head - 30 * MASCOT_PI / 180) < 0.08f);
+  // Past what the neck can do the head stops, and a hand takes the side of the frame that is up.
+  hold(100, 3);
+  assert(m.head < -MASCOT_NECK_MAX + 0.1f && m.head > -MASCOT_NECK_MAX - 0.1f && m.mood == MM_STRAIN && m.hand > 0.95f && m.hand_side == -1);
+  hold(180, 3);
+  assert(m.mood == MM_PANIC && m.hand > 0.95f && fabsf(fabsf(m.goggles) - MASCOT_PI) < 0.4f);  // goggles hang over the face
+  hold(0, 4);
+  assert(m.mood == MM_CALM && m.hand < 0.02f && fabsf(m.goggles) < 0.5f);
+  // Shaking frightens it and leaves it dizzy; music makes it nod; left lying it falls asleep, and wakes with a start.
+  hold(0, 0.3f, 0, 0, 0.5f);
+  assert(m.mood == MM_SHOCK);
+  hold(0, 1.5f, 0, 0, 0.5f);
+  hold(0, 0.5f);
+  assert(m.mood == MM_DIZZY);
+  hold(0, 4);
+  hold(0, 4, 0.2f, 2);
+  assert(m.mood == MM_GROOVE);
+  hold(0, 8);
+  hold(0, MASCOT_ASLEEP_S + 2, 0, 0, 0, true);
+  assert(m.mood == MM_ASLEEP && m.face.eye < 0.1f);
+  hold(20, 0.1f);
+  assert(m.mood == MM_SHOCK);
+  // Drawing never leaves the canvas or the colours, however it is held, and the light obeys the brightness.
+  mascot_look(look, 0.5f, 1.6f, true);
+  for (int degrees = -180; degrees <= 180; degrees += 9) {
+    hold(degrees, 0.4f, 0.5f, 2, degrees % 2 ? 0.5f : 0);
+    static uint8_t guarded[MASCOT_CW * MASCOT_CH + 16];
+    memset(guarded, 0xAA, sizeof guarded);
+    mascot_draw(m, guarded + 8);
+    for (int i = 0; i < 8; i++) assert(guarded[i] == 0xAA && guarded[sizeof guarded - 1 - i] == 0xAA);
+    for (int i = 0; i < MASCOT_CW * MASCOT_CH; i++) assert(guarded[8 + i] < MC_COUNT);
+    mascot_show(guarded + 8, look, 1, frame);
+    for (auto &lane : frame)
+      for (uint8_t value : lane) assert(value <= LED_MAX_LEVEL / 2);
+  }
+  hold(0, 3);
+  mascot_draw(m, canvas);
+  mascot_look(look, 1, 1, false);
+  mascot_show(canvas, look, 1, frame);
+  assert(led_pixel(frame, 20, 60)[0] > 10 && led_pixel(frame, 20, 5)[0] == 0 && led_pixel(frame, 0, 20)[0] == 0);  // shirt below, dark above
+  // Its ear: against a steady noise nothing is loud; much more noise is; a thump of bass in it is a beat.
+  MascotEar ear;
+  mascot_ear_begin(ear);
+  static float sound[267];
+  uint32_t noise = 1;
+  bool beat = false, any_beat = false;
+  auto listen = [&](float level, float thump) {
+    for (int i = 0; i < 267; i++) {
+      noise = noise * 1664525u + 1013904223u;
+      sound[i] = level * ((noise >> 8) / 8388608.0f - 1) + thump * sinf(2 * MASCOT_PI * 60 * i / 16000.0f);
+    }
+    return mascot_listen(ear, sound, 267, 1 / 60.0f, beat);
+  };
+  float loudness = 0;
+  for (int n = 0; n < 300; n++) loudness = listen(0.02f, 0), any_beat |= beat;
+  assert(loudness < 0.05f && !any_beat);
+  for (int n = 0; n < 10; n++) loudness = listen(0.3f, 0);
+  assert(loudness > 0.5f);
+  for (int n = 0; n < 300; n++) listen(0.02f, 0);
+  listen(0.02f, 0.2f);
+  assert(beat);
+
+  // The badge's mode (src/badge.h): a menu over the apps (src/apps.h).
+  {
+    static Badge b;
+    static uint8_t out[LANES][LANE_LEDS * 3];
+    BadgeInput in = {1 / 60.0f, {0, 1, 0}, {0, 0, 0}, nullptr, 0, 0, 1, nullptr};
+    const int MASCOT = badge_app_index("MASCOT"), FLUID = badge_app_index("FLUID");
+    assert(MASCOT >= 0 && FLUID >= 0);
+    auto run = [&](uint8_t buttons, int frames) {  // buttons held for some frames, then let go for one
+      for (int i = 0; i < frames; i++) in.buttons = buttons, badge_frame(b, in, out);
+      in.buttons = 0, badge_frame(b, in, out);
+    };
+    auto press = [&](uint8_t button) { run(button, 1); };
+    auto menu = [&] { run(BADGE_MIDDLE, (int)(BADGE_MENU_HOLD_S * 60) + 1); };
+    auto go = [&](int8_t line) {  // down the menu to a line
+      for (int i = 0; i < 2 * BADGE_LINES_MAX && b.sel != badge_line_of(line); i++) press(BADGE_BOTTOM);
+      assert(b.sel == badge_line_of(line));
+    };
+    auto lit = [&](int y0, int y1) {
+      int n = 0;
+      for (int y = y0; y < y1; y++)
+        for (int x = 0; x < LED_W; x++) n += (led_pixel(out, x, y)[0] | led_pixel(out, x, y)[1] | led_pixel(out, x, y)[2]) > 0;
+      return n;
+    };
+    auto peak = [&] {
+      int most = 0;
+      for (auto &lane : out)
+        for (uint8_t value : lane) most = value > most ? value : most;
+      return most;
+    };
+    auto light = [&] {
+      long sum = 0;
+      for (auto &lane : out)
+        for (uint8_t value : lane) sum += value;
+      return sum;
+    };
+    auto fluid = [&] { return ((FluidApp *)b.state)->f.n; };
+    // Every glyph the menu needs is there, and every app's name fits a menu line.
+    for (const char *c = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789>-"; *c; c++) assert(badge_glyph(*c));
+    for (const BadgeApp &app : BADGE_APPS) {
+      assert(strlen(app.name) <= 9 && app.frame);
+      for (const char *c = app.name; *c; c++) assert(badge_glyph(*c));
+    }
+    // Settings as from a store that was never written: an app it does not have, no brightness.
+    b.set = {200, 0, 7, 9, {}};
+    badge_begin(b, 1);
+    assert(b.set.app == 0 && b.set.brightness == 1 && b.set.sound == 1 && b.set.wifi == 1 && !b.menu);
+    assert(BADGE_DEFAULTS.wifi == 0);  // Wi-Fi is off until the menu switches it on
+    badge_end(b);
+    b.set = BADGE_DEFAULTS;
+    b.set.app = MASCOT;
+    assert(badge_begin(b, 1));
+    run(0, 60);
+    assert(b.live && badge_blocks == 1 && lit(0, LED_H) > 300);
+    // In an app all three buttons are the app's: a short middle press stays there. Held for
+    // BADGE_MENU_HOLD_S it opens the menu at the running app (a bar on the top row counts the time
+    // down): the cursor and its line in lime, the others grey.
+    press(BADGE_MIDDLE);
+    assert(!b.menu);
+    for (int i = 0; i < (int)(BADGE_MENU_HOLD_S * 60) - 30; i++) in.buttons = BADGE_MIDDLE, badge_frame(b, in, out);
+    assert(!b.menu && led_pixel(out, 0, 0)[0] && !led_pixel(out, LED_W - 1, 0)[0]);
+    run(BADGE_MIDDLE, 31);
+    assert(b.menu && b.sel == badge_line_of(MASCOT) && lit(0, LED_H) < 700);
+    bool cursor = false, grey = false;
+    for (int y = 0; y < LED_H; y++) {
+      const uint8_t *c = led_pixel(out, 0, y), *t = led_pixel(out, 4, y);
+      cursor |= c[0] == 16 && c[2] == 0;
+      grey |= t[0] && t[0] == t[1] && t[1] == t[2];
+    }
+    assert(cursor && grey);
+    // Down to the fluid and choose it: the mascot's memory goes, the fluid's comes, and the water settles at the bottom.
+    go(FLUID);
+    press(BADGE_MIDDLE);
+    assert(!b.menu && b.set.app == FLUID && b.live && badge_blocks == 1);
+    run(0, 300);
+    assert(fluid() == FLUID_MAX / 2 && lit(LED_H - 16, LED_H) > 2 * lit(0, 16));
+    // The top button pours in while held, the bottom one lets out.
+    int before = fluid();
+    run(BADGE_TOP, 10);
+    assert(fluid() == before + 10 * FLUID_POUR);
+    run(BADGE_BOTTOM, 20);
+    assert(fluid() == before - 10 * FLUID_POUR);
+    // The brightness: the menu's LIGHT line, changed with top and bottom after a middle press; never past the steps.
+    long tuned = light();
+    menu();
+    go(BADGE_LINE_LIGHT);
+    press(BADGE_MIDDLE);
+    assert(b.edit);
+    for (int i = 0; i < 10; i++) press(BADGE_TOP);
+    assert(b.set.brightness == BADGE_LEVELS && b.sel == badge_line_of(BADGE_LINE_LIGHT));
+    press(BADGE_MIDDLE);
+    assert(!b.edit);
+    // Sound on and off with a middle press; the cursor skips the headings and wraps round.
+    go(BADGE_LINE_SOUND);
+    press(BADGE_MIDDLE);
+    assert(b.set.sound == 0);
+    // Wi-Fi the same, on and off again; the last line, so the cursor wraps from it to the first app.
+    go(BADGE_LINE_WIFI);
+    press(BADGE_MIDDLE);
+    assert(b.set.wifi == 1);
+    press(BADGE_MIDDLE);
+    assert(b.set.wifi == 0);
+    press(BADGE_BOTTOM);
+    assert(b.sel == 1);
+    press(BADGE_TOP);
+    assert(b.sel == badge_line_of(BADGE_LINE_WIFI));
+    // Left alone, the menu closes on the app it was opened over, now brighter but never above LED_MAX_LEVEL.
+    run(0, (int)(BADGE_MENU_IDLE_S * 60) + 2);
+    assert(!b.menu && b.set.app == FLUID);
+    run(BADGE_TOP, 60);
+    assert(light() > tuned * 3 / 2 && peak() <= LED_MAX_LEVEL);
+    // Back to the mascot, whose top and bottom buttons are the brightness.
+    menu();
+    go(MASCOT);
+    press(BADGE_MIDDLE);
+    assert(b.set.app == MASCOT && b.live && badge_blocks == 1);
+    press(BADGE_BOTTOM);
+    assert(b.set.brightness == BADGE_LEVELS - 1);
+    // No memory for an app: the menu stays open instead, and the app can be chosen again later.
+    badge_end(b);
+    assert(badge_blocks == 0);
+    badge_out_of_memory = true;
+    assert(!badge_begin(b, 1) && b.menu);
+    run(0, (int)(BADGE_MENU_IDLE_S * 60) + 2);
+    assert(b.menu && lit(0, LED_H) > 0);
+    badge_out_of_memory = false;
+    press(BADGE_MIDDLE);
+    assert(!b.menu && b.live);
+    badge_end(b);
+    assert(badge_blocks == 0);
+    // Every app runs on the host without the badge: through its first seconds, held, tilted,
+    // shaken, turned and talked to, with every button; never above LED_MAX_LEVEL. The time a
+    // frame takes is printed: the badge takes some 90 times longer (the mascot: 90 us here, 8 ms there).
+    static float noise[267];
+    for (int i = 0; i < 267; i++) noise[i] = 0.3f * sinf(i * 0.7f) * sinf(i * 0.013f);
+    for (int app = 0; app < BADGE_APP_COUNT; app++) {
+      b.set = BADGE_DEFAULTS;
+      b.set.app = app;
+      assert(badge_begin(b, 7 + app));
+      clock_t t0 = clock();
+      for (int i = 0; i < 1200; i++) {
+        float a = 0.002f * i * i;
+        in.acc[0] = sinf(a) + (i % 300 < 20 ? (i & 1 ? 0.6f : -0.6f) : 0), in.acc[1] = cosf(a), in.acc[2] = i > 900 ? 1 : 0;
+        in.gyro[0] = 30 * sinf(i * 0.01f), in.gyro[1] = 40 * cosf(i * 0.013f), in.gyro[2] = 0.24f * i;
+        in.sound = noise, in.sound_n = i % 2 ? 267 : 0, in.seed = i * 2654435761u;
+        in.buttons = (uint8_t)((i / 7) % 8 & ~(i % 400 < 300 ? 0 : BADGE_MIDDLE));  // the middle one never held for 5 s
+        badge_frame(b, in, out);
+        assert(peak() <= LED_MAX_LEVEL && !b.menu);
+      }
+      printf("  %-9s %5.0f us a frame on this host, %6u bytes of state\n", BADGE_APPS[app].name,
+             (clock() - t0) * 1e6 / CLOCKS_PER_SEC / 1200, (unsigned)BADGE_APPS[app].bytes);
+      badge_end(b);
+      assert(badge_blocks == 0);
+    }
+    in = {1 / 60.0f, {0, 1, 0}, {0, 0, 0}, nullptr, 0, 0, 1, nullptr};
+  }
+
+  // Wi-Fi (src/wifi_pick.h): of the known networks a scan found, the strongest; none found, none.
+  {
+    const WifiNetwork known[] = {{"home", "a"}, {"phone", "b"}};
+    std::string ssid[] = {"cafe", "home", "phone", "home"};
+    int rssi[] = {-40, -80, -60, -90};
+    auto pick = [&](int n) { return wifi_pick(known, 2, n, [&](int i) { return ssid[i]; }, [&](int i) { return rssi[i]; }); };
+    assert(pick(4) == 1 && pick(2) == 0 && pick(1) == -1 && pick(0) == -1);
+  }
+
+  puts("pd.h, led.h, spectrum.h, fluid.h, mascot.h, badge.h and wifi_pick.h ok");
 }

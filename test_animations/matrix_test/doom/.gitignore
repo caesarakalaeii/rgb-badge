@@ -1,0 +1,5 @@
+# Everything else here is fetched or built by the Makefile.
+*
+!.gitignore
+!Makefile
+!badge.c

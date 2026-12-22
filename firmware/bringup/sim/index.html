@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Badge Simulator</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/theme/material-darker.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/clike/clike.min.js"></script>
+<style>
+  :root { --bg: #0c0e0b; --panel: #151912; --line: #2a3125; --text: #d8dccf; --dim: #8a9282; --lime: #a6ff00; --amber: #ffb000; --red: #ff5a4f; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, sans-serif; }
+  header { display: flex; align-items: baseline; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  header h1 { margin: 0; font-size: 16px; color: var(--lime); letter-spacing: .04em; }
+  header span { color: var(--dim); font-size: 13px; }
+  main { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; padding: 16px; }
+  @media (max-width: 960px) { main { grid-template-columns: minmax(0, 1fr); } }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; min-width: 0; }
+  .stage { display: flex; justify-content: center; align-items: center; height: min(560px, 75vh); overflow: hidden; }
+  #badge { display: flex; gap: 10px; align-items: center; padding: 10px; background: #050605; border-radius: 14px; box-shadow: 0 0 0 2px #1d231a, 0 10px 30px #0008; transition: transform .08s linear; flex: none; }
+  #leds { display: block; width: 280px; height: 448px; }
+  .side { display: flex; flex-direction: column; gap: 10px; }
+  .hw { width: 74px; height: 40px; border-radius: 8px; border: 1px solid var(--line); background: #1f251b; color: var(--text); font: 600 12px system-ui; cursor: pointer; user-select: none; touch-action: none; }
+  .hw.held { background: var(--lime); color: #111; border-color: var(--lime); }
+  .controls { display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; align-items: center; margin-top: 8px; }
+  .controls label { color: var(--dim); }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  button.act, select, input[type=text] { background: #1f251b; color: var(--text); border: 1px solid var(--line); border-radius: 7px; padding: 6px 10px; font: inherit; }
+  button.act { cursor: pointer; }
+  button.act:hover { border-color: var(--lime); }
+  button.act.on { background: var(--lime); color: #111; border-color: var(--lime); }
+  button.act:disabled { opacity: .5; cursor: wait; }
+  input[type=range] { width: 100%; accent-color: var(--lime); }
+  #status { margin-top: 12px; font: 13px ui-monospace, monospace; color: var(--lime); }
+  .keys { margin-top: 6px; color: var(--dim); font-size: 12px; }
+  .editor { display: flex; flex-direction: column; gap: 10px; }
+  .CodeMirror, #code { height: 56vh; min-height: 320px; border: 1px solid var(--line); border-radius: 7px; font: 13px/1.45 ui-monospace, monospace; }
+  #code { width: 100%; background: #0a0c09; color: var(--text); padding: 8px; resize: vertical; }
+  #log { margin: 0; max-height: 22vh; overflow: auto; white-space: pre-wrap; font: 12px/1.4 ui-monospace, monospace; background: #0a0c09; border: 1px solid var(--line); border-radius: 7px; padding: 8px; color: var(--dim); }
+  #log.bad { color: var(--red); }
+  #log.good { color: var(--lime); }
+  .grow { flex: 1; }
+</style>
+</head>
+<body>
+<header><h1>BADGE SIMULATOR</h1><span>src/badge.h as WebAssembly: the same code the badge runs</span></header>
+<main>
+  <section>
+    <div class="stage" id="stage">
+      <div id="badge">
+        <canvas id="leds" width="280" height="448" aria-label="the 40 by 64 LED matrix"></canvas>
+        <div class="side" aria-label="the badge's three buttons, on its right edge as seen from the front">
+          <button class="hw" data-bit="1">TOP</button>
+          <button class="hw" data-bit="2">MIDDLE</button>
+          <button class="hw" data-bit="4">BOTTOM</button>
+        </div>
+      </div>
+    </div>
+    <div class="controls">
+      <label for="tilt">Tilt <span id="tiltv">0°</span></label>
+      <input id="tilt" type="range" min="-180" max="180" value="0">
+      <label>Motion</label>
+      <div class="row">
+        <button class="act" id="flat">Lying flat</button>
+        <button class="act" id="shake">Shake</button>
+        <button class="act" id="mic">Microphone</button>
+      </div>
+    </div>
+    <div id="status">loading…</div>
+    <div class="keys">Keys: ↑ top, Enter/Space middle (hold 5 s for the menu), ↓ bottom, Q/E tilt. Drag the LEDs to turn the badge (the gyroscope).</div>
+  </section>
+  <section class="editor">
+    <div class="row">
+      <select id="file" aria-label="file to edit"></select>
+      <button class="act" id="save" title="Ctrl+S">Save &amp; run</button>
+      <button class="act" id="rebuild" title="build from the files on disk">Rebuild</button>
+      <span class="grow"></span>
+      <input type="text" id="port" placeholder="upload port (optional)" size="18" aria-label="upload port">
+      <button class="act" id="upload">Upload to badge</button>
+    </div>
+    <textarea id="code" spellcheck="false"></textarea>
+    <pre id="log">Ready.</pre>
+  </section>
+</main>
+<script>
+const W = 40, H = 64, CELL = 7;
+// The C library asks WASI for a few things (snprintf pulls in poll_oneoff); none is
+// needed, so each answers "not supported" (52).
+const WASI = { wasi_snapshot_preview1: new Proxy({}, { get: () => () => 52 }) };
+const $ = (id) => document.getElementById(id);
+const ctx = $("leds").getContext("2d");
+const log = (text, kind = "") => { $("log").textContent = text; $("log").className = kind; };
+const post = (url, body) => fetch(url, { method: "POST", body, headers: { "X-Badge-Sim": "1" } });
+
+// The editor: CodeMirror if the CDN answered, else the plain textarea.
+const cm = window.CodeMirror && CodeMirror.fromTextArea($("code"), { mode: "text/x-c++src", theme: "material-darker", lineNumbers: true, indentUnit: 2 });
+const code = { get: () => (cm ? cm.getValue() : $("code").value), set: (t) => (cm ? (cm.setValue(t), cm.clearHistory()) : ($("code").value = t)) };
+
+// The simulated badge.
+// pan: how far the LEDs were dragged since the last frame, which turns the badge
+// about its x and y axes as if its back were a camera's lens: drag right, it
+// turns right (+y); drag up, it looks up (+x).
+let pan = [0, 0], lastTilt = 0;
+const appName = (i) => {
+  const bytes = new Uint8Array(sim.memory.buffer, sim.app_name(i), 16);
+  return new TextDecoder().decode(bytes.subarray(0, bytes.indexOf(0)));
+};
+let sim = null, held = 0, tilt = 0, flat = false, shakeUntil = 0, frames = 0, fps = 0, fpsSince = performance.now(), last = performance.now();
+async function load() {
+  const res = await fetch("/sim.wasm");
+  if (!res.ok) return log(await res.text(), "bad"), false;
+  const { instance } = await WebAssembly.instantiate(await res.arrayBuffer(), WASI);
+  const next = instance.exports;
+  next._initialize();
+  next.begin(sim ? sim.app() : 0);  // a rebuild keeps the app that was running
+  sim = next;
+  return true;
+}
+
+// The microphone, brought down to the badge's 16 kHz by averaging.
+let micQueue = [], micCtx = null;
+async function micToggle() {
+  if (micCtx) { micCtx.close(); micCtx = null; micQueue = []; return $("mic").classList.remove("on"); }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    micCtx = new AudioContext();
+    const node = micCtx.createScriptProcessor(1024, 1, 1), step = micCtx.sampleRate / 16000;
+    let acc = 0, n = 0, pos = 0;
+    node.onaudioprocess = (e) => {
+      for (const v of e.inputBuffer.getChannelData(0)) {
+        acc += v, n++, pos++;
+        if (pos >= step) micQueue.push(acc / n), acc = n = 0, pos -= step;
+      }
+      if (micQueue.length > 16000) micQueue.splice(0, micQueue.length - 16000);  // not more than a second behind
+    };
+    micCtx.createMediaStreamSource(stream).connect(node);
+    node.connect(micCtx.destination);
+    $("mic").classList.add("on");
+  } catch (e) { log("microphone: " + e.message, "bad"); }
+}
+
+// An LED's light is linear in its level (0 .. 16 here); the screen wants sRGB.
+const screen = Array.from({ length: 256 }, (_, v) => Math.round(255 * Math.min(1, v / 16) ** (1 / 2.2)));
+function draw(px) {
+  ctx.fillStyle = "#050605";
+  ctx.fillRect(0, 0, W * CELL, H * CELL);
+  for (let i = 0; i < W * H; i++) {
+    const r = px[3 * i], g = px[3 * i + 1], b = px[3 * i + 2], x = (i % W) * CELL + CELL / 2, y = Math.floor(i / W) * CELL + CELL / 2;
+    ctx.fillStyle = r | g | b ? `rgb(${screen[r]},${screen[g]},${screen[b]})` : "#1a1c18";
+    ctx.beginPath();
+    ctx.arc(x, y, CELL / 2 - 0.8, 0, 2 * Math.PI);
+    ctx.fill();
+  }
+}
+
+function tick(now) {
+  requestAnimationFrame(tick);
+  if (!sim) return;
+  const dt = Math.min((now - last) / 1000, 0.1);
+  last = now;
+  const a = (tilt * Math.PI) / 180, g = flat ? 0.05 : 1, jolt = now < shakeUntil ? (frames & 1 ? 0.5 : -0.5) : 0;
+  const n = Math.min(micQueue.length, sim.sound_capacity());
+  new Float32Array(sim.memory.buffer, sim.sound_buffer(), n).set(micQueue.splice(0, n));
+  const turn = [-pan[1] / dt, pan[0] / dt, (tilt - lastTilt) / dt];  // degrees per second: a pixel dragged is a degree
+  pan = [0, 0], lastTilt = tilt;
+  const ptr = sim.frame(dt, held, g * Math.sin(a) + jolt, g * Math.cos(a), flat ? 1 : 0, ...turn, n, (Math.random() * 2 ** 31) | 0);
+  draw(new Uint8Array(sim.memory.buffer, ptr, W * H * 3));
+  if (++frames % 15 === 0) {
+    fps = (15 * 1000) / (now - fpsSince), fpsSince = now;
+    $("status").textContent = `${appName(sim.app())} · menu ${sim.menu_open() ? "open" : "closed"} · light ${sim.brightness()}/8 · sound ${sim.sound_on() ? "on" : "off"} · ${fps.toFixed(0)} fps`;
+  }
+}
+
+// The buttons: held while pressed, by pointer or key.
+for (const el of document.querySelectorAll(".hw")) {
+  const bit = +el.dataset.bit, set = (on) => { held = on ? held | bit : held & ~bit; el.classList.toggle("held", on); };
+  el.addEventListener("pointerdown", (e) => { el.setPointerCapture(e.pointerId); set(true); });
+  for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) el.addEventListener(ev, () => set(false));
+}
+const KEYS = { ArrowUp: 0, Enter: 1, " ": 1, ArrowDown: 2 };
+const hwKey = (e, on) => {
+  if (e.target.closest(".editor") || !(e.key in KEYS)) return false;
+  const el = document.querySelectorAll(".hw")[KEYS[e.key]], bit = +el.dataset.bit;
+  held = on ? held | bit : held & ~bit;
+  el.classList.toggle("held", on);
+  e.preventDefault();
+  return true;
+};
+addEventListener("keydown", (e) => {
+  if (hwKey(e, true) || e.target.closest(".editor")) return;
+  if (e.key === "q" || e.key === "e") setTilt(tilt + (e.key === "e" ? 5 : -5));
+});
+addEventListener("keyup", (e) => hwKey(e, false));
+addEventListener("blur", () => { held = 0; document.querySelectorAll(".hw").forEach((el) => el.classList.remove("held")); });
+
+function setTilt(deg) {
+  tilt = ((((deg + 180) % 360) + 360) % 360) - 180;
+  $("tilt").value = tilt;
+  $("tiltv").textContent = tilt + "°";
+  // Turned, and shrunk if it would not fit the stage turned.
+  const a = (tilt * Math.PI) / 180, w = $("badge").offsetWidth, h = $("badge").offsetHeight;
+  const fit = Math.min(1, $("stage").clientWidth / (w * Math.abs(Math.cos(a)) + h * Math.abs(Math.sin(a))),
+    $("stage").clientHeight / (w * Math.abs(Math.sin(a)) + h * Math.abs(Math.cos(a))));
+  $("badge").style.transform = `rotate(${tilt}deg) scale(${fit})`;
+}
+addEventListener("resize", () => setTilt(tilt));
+$("tilt").addEventListener("input", (e) => setTilt(+e.target.value));
+$("flat").onclick = () => $("flat").classList.toggle("on", (flat = !flat));
+$("shake").onclick = () => (shakeUntil = performance.now() + 500);
+$("mic").onclick = micToggle;
+$("leds").addEventListener("pointerdown", (e) => $("leds").setPointerCapture(e.pointerId));
+$("leds").addEventListener("pointermove", (e) => {
+  if ($("leds").hasPointerCapture(e.pointerId)) pan[0] += e.movementX, pan[1] += e.movementY;
+});
+
+// Files, building and uploading.
+async function open(name) {
+  const res = await fetch("/file?name=" + encodeURIComponent(name));
+  code.set(await res.text());
+}
+async function busy(button, job) {
+  button.disabled = true;
+  try { await job(); } finally { button.disabled = false; }
+}
+async function save() {
+  log("building…");
+  const res = await post("/file?name=" + encodeURIComponent($("file").value), code.get());
+  const text = await res.text();
+  if (!res.ok) return log(text, "bad");
+  if (await load()) log(text.trim() === "built" ? "Built and restarted." : text, "good");
+}
+$("save").onclick = () => busy($("save"), save);
+$("rebuild").onclick = () => busy($("rebuild"), async () => { log("building…"); if (await load()) log("Built from the files on disk and restarted.", "good"); });
+$("upload").onclick = () => busy($("upload"), async () => {
+  log("pio run -e badge -t upload … (takes a while)");
+  const res = await post("/upload?port=" + encodeURIComponent($("port").value.trim()));
+  log(await res.text(), res.ok ? "good" : "bad");
+});
+$("file").onchange = () => open($("file").value);
+addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); busy($("save"), save); }
+});
+
+(async () => {
+  const files = await (await fetch("/files")).json();
+  $("file").innerHTML = files.map((f) => `<option>${f}</option>`).join("");
+  $("file").value = "src/badge.h";
+  await open("src/badge.h");
+  setTilt(0);
+  if (await load()) log("Ready. Edit a file and Save & run, or Upload to badge to flash the badge build.");
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
