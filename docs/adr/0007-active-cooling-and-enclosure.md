@@ -105,7 +105,40 @@ polymer caps along its bottom edge on both sides (C650–C659). The PDB covers
 - Warm air leaves at the bottom, away from the wearer's face. Intake and
   exhaust are both at the bottom end, so some exhaust may be drawn back in.
 - The top is the turning space and has no vents. The USB-C opening in the
-  top wall leaks some air unless the plug fills it.
+  top wall passes the plug's overmould; once the plug is in, a printed gland
+  slides onto the cable and fills the opening, with a slot for the cable
+  (printed for 4.0, 4.5 and 5.0 mm cables) (2026-12-22).
 - The sustained power cap should now come from measurements with the fan
   running, in the enclosure.
-- The microSD card sits deep inside, so pushing it in needs a tool.
+- Second print round (2026-12-22), from the first prints:
+  - The matrix's two 5 mm lanyard eyelets let the channel's air out at the
+    front. The front ring has a disc over each, covering its pad and vias, with
+    a plug in the hole.
+  - The bottom vents had a shelf above them, the front wall over the bottom
+    room, that stood in the air; pulling out its supports broke the vents'
+    bars. A solid wedge with a 45° underside now fills it, holds the board's
+    bottom edge and turns the air to eight vents with pointed tops, which
+    replace the microSD hole too. The board's side ledges, the rails beside the
+    PDB (except over the button pins) and the front wall beside the board's
+    bottom corners are 45° underneath or solid, so none of them needs supports.
+  - The side intake slots and the button holes have pointed tops. Their
+    supports stood on the bed up to 9 mm outside the shell, which kept the
+    shells from sharing a plate with the other parts. Ten slots a side with
+    2 mm bars replace eight square ones; the open area is 3 % smaller.
+  - H1's post stood alone on the back wall. It has a flared foot and a web to
+    the left wall as wide as the post (a thin strut was tried first); the webs
+    of H2 and H3 grew from 3 mm to the post's 6 mm. H1's web stands across the
+    air going up beside the left wall, over 8 mm of the 72 mm width.
+  - Screws are M2 throughout, the size of the PDB's holes: 1.8 mm pilot holes
+    in bosses 6 mm across (the ring's columns 5.6 mm), 2.5 mm clearance holes.
+    The fan cover's screws moved 2.4 mm out from the opening and have bosses;
+    the cover grew to match along its length. Across, it is 1 mm narrower each
+    side than the front ring's opening, so it prints inside a ring and both
+    badges fit on one plate (`plate.py`). That leaves it 0.1 mm short of the
+    back opening's edges, where only fresh air can come in.
+  - Print settings: 0.12 mm layers, 210 °C, flow 1.18 (20 % over the
+    calibrated 0.98) against the wall separation of the first prints. The hole
+    sizes above allow for the over-extrusion.
+- The microSD card sits deep inside. The outer hole for it was in a place
+  where it was no use, and the Qwiic hole had nothing to connect, so both are
+  gone; the badge comes apart to change the card (2026-12-22).
