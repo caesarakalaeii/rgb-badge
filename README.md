@@ -110,7 +110,7 @@ The apps, one header each (`src/app_<name>.h`, listed in `src/apps.h`; `src/badg
 
 | App | What it is | Buttons (top / middle / bottom) |
 |---|---|---|
-| SAVER | The name badge: CAESAR stands at the top at all times. Under it, LED particles swirl from scene to scene: All-Chat's ∞ with its colour snake, a smoking soldering iron (SOLDER WITH ME!), the official 40C3 logo (CC0, from the [40C3 style guide](https://events.ccc.de/congress/2026/infos/styleguide/)) with an eye that looks around and blinks, and one of Caesar's emotes, with text between them. `host/saver_art.py` converts `art/saver/` into `src/saver_art.h`; the name and the scenes are in `src/app_saver.h`. | previous scene / pause / next scene |
+| SAVER | The name badge: CAESAR stands at the top at all times. Under it, scene follows scene, each with its own way in: All-Chat's ∞ with its colour snake (swirling in as LED particles) and its motto (scrolling up like chat), a smoking soldering iron that solders the words SOLDER WITH ME!, the official 40C3 logo (CC0, from the [40C3 style guide](https://events.ccc.de/congress/2026/infos/styleguide/)) with an eye that looks around and blinks (swirling in) and its motto (typed), and one of Caesar's emotes, which drives into frame and off again. `host/saver_art.py` converts `art/saver/` into `src/saver_art.h`; the name and the scenes are in `src/app_saver.h`. | previous scene / pause / next scene |
 | MASCOT | Caesar's character as a bust that reacts to tilt, shaking and sound | brighter / – / dimmer |
 | KAOMOJI | Big text faces driven by the mascot's moods: calm, shock, panic, dizzy, dancing to beats, asleep | cheer it up / colour theme / annoy it |
 | FLUID | Water that stays level with the world | pour in / – / let out |

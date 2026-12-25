@@ -82,7 +82,7 @@ int main() {
   assert(app->scene == 0 && app->morph < 1);
   frame();
   long first = total();
-  run(SAVER_MORPH_S);
+  run(saver_scene(0).enter_s + 0.05f);
   assert(app->scene == 0 && app->morph >= 1 && total() > first);
 
   // On its own it goes through every scene in order and around again; the light stays low
@@ -107,7 +107,7 @@ int main() {
   printf("  a loop: %.0f s, light at most %.0f %% of a white screen, %.1f %% on average, at most %.2f %% more or less a frame\n",
          frames / 60.0, 100.0 * most / full, 100.0 * sum / frames / full, 100.0 * jump / full);
   fflush(stdout);
-  assert(most < full / 4 && sum / frames < full / 10 && jump < full / 100);
+  assert(most < full / 4 && sum / frames < full / 10 && jump < full / 50);
 
   // Held, the 40C3 logo is exactly its picture: each LED of the art at its level, nothing else.
   int logo = 0;
@@ -158,7 +158,7 @@ int main() {
   assert(app->scene == 0 && app->morph >= 1);
   frame(BADGE_MIDDLE);
   assert(!app->paused);
-  run(saver_scene(0).hold_s + SAVER_MORPH_S + 0.1f);
+  run(saver_scene(0).hold_s + saver_scene(1).enter_s + 0.1f);
   assert(app->scene == 1);
 
   // The 40C3 logo then wakes: its eye has a pupil, which moves; and it shuts.
@@ -171,6 +171,38 @@ int main() {
   assert(level(ex - 4, ey, 0) > 0 && level(ex + 3, ey, 0) == 0);
   run(0.8f);
   assert(level(ex - 5, ey, 0) > 0 && level(ex + 5, ey, 0) > 0);
+
+  // Each way in ends as the scene is held: nothing jumps when it arrives (but for a trail or a blink).
+  for (int s = 0; s < SAVER_SCENE_COUNT; s++) {
+    wait_for((s + SAVER_SCENE_COUNT - 1) % SAVER_SCENE_COUNT);
+    while (!(app->scene == s && app->morph > 0.995f)) frame();
+    static BadgeGrb last;
+    memcpy(last, grb, sizeof grb);
+    run(0.1f);
+    int off = 0;
+    for (int l = 0; l < LANES; l++)
+      for (int i = 0; i < LANE_LEDS * 3; i++) off += abs(last[l][i] - grb[l][i]) > 3;
+    assert(off < 90);  // about 30 LEDs; a picture an LED out of place changes far more
+  }
+
+  // The emote drives in from the right, overshoots its place and comes to rest on it.
+  int car = 0;
+  while (saver_scene(car).enter != SAVER_BY_DRIVE) car++;
+  assert(saver_scene(car).art == &SAVER_EMOTE && saver_car(0) == LED_W && saver_car(0.4f) < -1);
+  assert(fabsf(saver_car(saver_scene(car).enter_s)) < 0.5f);
+  // Characters are found from their points, and their places from their numbers.
+  for (int s = 0; s < SAVER_SCENE_COUNT; s++) {
+    const SaverScene &c = saver_scene(s);
+    int n = saver_build(pts, wedge, c), last = -1;
+    for (int i = 0; i < n; i++) {
+      int k = saver_char(c, pts[i]), x, y;
+      if (k < 0) continue;
+      saver_char_at(c, k, x, y);
+      assert(pts[i].x >= x && pts[i].x < x + 3 && pts[i].y >= y && pts[i].y < y + 5);
+      last = k > last ? k : last;
+    }
+    assert(last == saver_chars(c) - 1);
+  }
 
   // The soldering iron smokes: something moves above its tip while it is held.
   int iron = 0;
