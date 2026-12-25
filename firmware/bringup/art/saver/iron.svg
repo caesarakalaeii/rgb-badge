@@ -1,0 +1,11 @@
+<!-- A soldering iron pointing down to the left, for 40 by 34 LEDs: one unit is one LED. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 34">
+  <g transform="translate(1 32) rotate(-38)">
+    <path d="M0 0 L7 -1.6 V1.6 Z" fill="#ffb040"/>
+    <rect x="6" y="-1.8" width="11" height="3.6" fill="#b8c0cc"/>
+    <rect x="17" y="-4" width="3" height="8" fill="#e8ecf0"/>
+    <path d="M20 -3 H38 Q42 -3 42 0 Q42 3 38 3 H20 Z" fill="#2090ff"/>
+    <rect x="24" y="-3" width="2" height="6" fill="#ffd020"/>
+    <rect x="28" y="-3" width="2" height="6" fill="#ffd020"/>
+  </g>
+</svg>

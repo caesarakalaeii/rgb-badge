@@ -7,7 +7,8 @@
   LEDs knows how far along the path it lies (the app runs All-Chat's
   four-colour snake along it, as the site does).
 - The 40C3 logo (art/saver/40C3_Logo_0.svg, CC0, see art/saver/SOURCE.md).
-- Every PNG in art/saver/emotes/, in name order: Caesar's Twitch emotes.
+- The soldering iron (art/saver/iron.svg), and where its tip is, for the smoke.
+- Caesar's Twitch emote (art/saver/emote.png).
 
 Each is fitted to the matrix's 40 LEDs of width. An LED is kept if the
 picture covers enough of it; its colour is the picture's, made linear
@@ -15,7 +16,6 @@ picture covers enough of it; its colour is the picture's, made linear
 Needs Pillow, numpy and rsvg-convert. PREVIEW, if given, shows the pictures
 as the LEDs would (the snake as it sets off), to hold against their sources.
 """
-import glob
 import io
 import os
 import subprocess
@@ -28,8 +28,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ART = os.path.join(HERE, "..", "art", "saver")
 W = 40                  # the matrix's width
 GAMMA, WHITE = 1.6, 12  # as the mascot's art (src/app_mascot.h): picture to LED levels
-EMOTE_WHITE = 10        # the emotes fill most of the matrix: a little dimmer
-EMOTE_H = 46            # and leave room under them for a line of words
+EMOTE_WHITE = 10        # the emote fills most of the matrix: a little dimmer
+IRON_H = 24             # the iron is small, so that its smoke has room
 KEEP = 0.3              # the least cover of an LED that is drawn
 SNAKE = ["#9146FF", "#FF0000", "#53FC18", "#69C9D0"]  # InfinityLogo.tsx: Twitch, YouTube, Kick, TikTok
 FAINT = 16 / 0.07       # the bubble's 7 % white is level 1, the least an LED shows; its other faint whites in step
@@ -146,9 +146,9 @@ def preview(arts, path, cell=6):
 
 def main(preview_path=None):
     arts = [("ALLCHAT", allchat()), ("LOGO40C3", picture(render(os.path.join(ART, "40C3_Logo_0.svg"), W * 10)))]
-    emotes = sorted(glob.glob(os.path.join(ART, "emotes", "*.png")))
-    assert emotes, "no emotes: put Caesar's emotes as PNG files in art/saver/emotes/"
-    arts += [(f"EMOTE{n}", picture(Image.open(p).convert("RGBA"), EMOTE_H, EMOTE_WHITE)) for n, p in enumerate(emotes)]
+    iron = picture(render(os.path.join(ART, "iron.svg"), W * 10), IRON_H)
+    tip = min((x, y) for x, y, *_ in iron[2])  # the iron points left: its leftmost LED
+    arts += [("IRON", iron), ("EMOTE", picture(Image.open(os.path.join(ART, "emote.png")).convert("RGBA"), white=EMOTE_WHITE))]
     snake = ", ".join("{%d, %d, %d}" % tuple(level(hexrgb(c))) for c in SNAKE)
     track = "{%d, %d, %d}" % ((round(TRACK * FAINT),) * 3)
     green = "{%d, %d, %d}" % tuple(level(hexrgb("#75B54B")))
@@ -163,8 +163,7 @@ def main(preview_path=None):
            f"const uint8_t SAVER_SNAKE[4][3] = {{{snake}}};\nconst uint8_t SAVER_TRACK[3] = {track};\n"
            f"const uint8_t SAVER_GREEN[3] = {green};\n\n" +
            "\n".join(table(name, art) for name, art in arts) +
-           f"\nconst SaverArt *const SAVER_EMOTES[] = {{{', '.join('&SAVER_EMOTE%d' % n for n in range(len(emotes)))}}};\n"
-           f"constexpr int SAVER_EMOTE_COUNT = {len(emotes)};\n")
+           f"constexpr int SAVER_IRON_TIP_X = {tip[0]}, SAVER_IRON_TIP_Y = {tip[1]};  // the leftmost LED of the iron\n")
     path = os.path.join(HERE, "..", "src", "saver_art.h")
     open(path, "w").write(out)
     for name, (w, h, leds) in arts:

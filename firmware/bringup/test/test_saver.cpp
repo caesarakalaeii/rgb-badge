@@ -11,9 +11,25 @@
 static BadgeGrb grb;
 static SaverApp *app;
 
+// The name's rows show the name, whole and steady, and nothing else.
+static void check_name(float light) {
+  uint8_t want[3];
+  int lit = 0;
+  for (int c = 0; c < 3; c++) want[c] = saver_level(SAVER_NAME_COLOUR[c] * light);
+  for (int y = 0; y < SAVER_TOP; y++)
+    for (int x = 0; x < LED_W; x++) {
+      const uint8_t *l = led_pixel(grb, x, y);
+      bool on = saver_name_at(x, y);
+      lit += on;
+      assert(l[1] == (on ? want[0] : 0) && l[0] == (on ? want[1] : 0) && l[2] == (on ? want[2] : 0));
+    }
+  assert(lit > 100);
+}
+
 static void frame(uint8_t pressed = 0, float light = 1) {
   BadgeFrame f = {1 / 60.0f, {0, 1, 0}, {0, 0, 0}, nullptr, 0, 0, pressed, light, nullptr, 0};
   saver_app_frame(app, f, grb);
+  check_name(light);  // in every frame of this test: held, swirling, paused
 }
 static void run(float seconds, float light = 1) {
   for (int i = 0; i < (int)(seconds * 60 + 0.5f); i++) frame(0, light);
@@ -49,10 +65,18 @@ int main() {
   for (int s = 0; s < SAVER_SCENE_COUNT; s++) {
     int n = saver_build(pts, wedge, saver_scene(s));
     assert(n > 20 && n <= SAVER_MAX && wedge[0] == 0 && wedge[SAVER_WEDGES] == n);
-    for (int i = 0; i < n; i++) assert(pts[i].x < LED_W && pts[i].y < LED_H);
+    for (int i = 0; i < n; i++) assert(pts[i].x < LED_W && pts[i].y >= SAVER_TOP && pts[i].y < LED_H);
     for (int k = 0; k < SAVER_WEDGES; k++)
       for (int i = wedge[k]; i < wedge[k + 1]; i++) assert(pts[i].order >> 7 == k && pts[i].order == saver_order(pts[i].x, pts[i].y));
   }
+
+  // One emote, one soldering iron, and All-Chat's mark.
+  int emotes = 0, irons = 0, marks = 0;
+  for (int s = 0; s < SAVER_SCENE_COUNT; s++) {
+    const SaverArt *art = saver_scene(s).art;
+    emotes += art == &SAVER_EMOTE, irons += art == &SAVER_IRON, marks += art == &SAVER_ALLCHAT;
+  }
+  assert(emotes == 1 && irons == 1 && marks == 1);
 
   // It begins with All-Chat's mark swirling in out of the dark, then holds it.
   assert(app->scene == 0 && app->morph < 1);
@@ -89,9 +113,11 @@ int main() {
   int logo = 0;
   while (saver_scene(logo).art != &SAVER_LOGO40C3) logo++;
   wait_for(logo);
-  run(0.5f);  // the swirl's trails gone, the shine not come yet
+  run(0.5f);  // the swirl's trails gone, the eye still asleep
   const SaverScene sc = saver_scene(logo);
   int lit = 0, want = 0;
+  for (int y = 0; y < SAVER_TOP; y++)
+    for (int x = 0; x < LED_W; x++) want += saver_name_at(x, y);
   for (int i = 0; i < SAVER_LOGO40C3.n; i++) {
     const uint8_t *l = SAVER_LOGO40C3.leds + 6 * i;
     int x = l[0] + (LED_W - SAVER_LOGO40C3.w) / 2, y = l[1] + sc.art_y;
@@ -134,6 +160,27 @@ int main() {
   assert(!app->paused);
   run(saver_scene(0).hold_s + SAVER_MORPH_S + 0.1f);
   assert(app->scene == 1);
+
+  // The 40C3 logo then wakes: its eye has a pupil, which moves; and it shuts.
+  wait_for(logo);
+  const int ex = (int)SAVER_EYE_X, ey = (int)SAVER_EYE_Y;
+  assert(level(ex, ey, 0) == 0);
+  run(SAVER_EYE_AT + 1);
+  assert(level(ex, ey, 0) > 0 && level(ex - 5, ey, 0) == 0);
+  run(1);
+  assert(level(ex - 4, ey, 0) > 0 && level(ex + 3, ey, 0) == 0);
+  run(0.8f);
+  assert(level(ex - 5, ey, 0) > 0 && level(ex + 5, ey, 0) > 0);
+
+  // The soldering iron smokes: something moves above its tip while it is held.
+  int iron = 0;
+  while (saver_scene(iron).art != &SAVER_IRON) iron++;
+  wait_for(iron);
+  run(0.5f);
+  static BadgeGrb was;
+  memcpy(was, grb, sizeof grb);
+  run(0.5f);
+  assert(memcmp(was, grb, sizeof grb));
 
   free(app);
   puts("app_saver.h ok");

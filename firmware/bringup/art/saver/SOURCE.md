@@ -1,6 +1,6 @@
 # Where the screen saver's pictures come from
 
-`host/saver_art.py` turns these into `src/saver_art.h`. All retrieved 2026-12-21.
+`host/saver_art.py` turns these into `src/saver_art.h`. All but `iron.svg` retrieved 2026-12-21.
 
 ## 40C3 logo: `40C3_Logo_0.svg`
 
@@ -39,14 +39,16 @@
     path and going round once every 6 s. The saver runs the same snake.
 - **Terms:** All-Chat is AGPL-3.0-or-later, © 2026 caesarakalaeii (the badge's owner).
 
-## Caesar's Twitch emotes: `emotes/*.png`
+## Caesar's Twitch emote: `emote.png`
 
-- **From:** `~/git/all-chat/marketing/public/emotes/caesar/`, 112 × 112 PNGs used in the All-Chat
-  marketing video. Only the local disk was searched. Nothing was fetched from Twitch.
-- **Chosen:** `a23` (torch), `b21` (heart), `c24` (rainbow glasses), `cheers` (megaphone and
-  confetti), `e2` (blanket). They read best at 40 LEDs. Three were left out: `a7` (hands on the beard)
-  and `b11` (eyes shut) look like a plain face at this size, and `b20` is a dark purple square.
-- **Terms:** Caesar's own emotes. The rights belong to Caesar and the emotes' artist, who is not named
+- **From:** `~/git/all-chat/marketing/public/emotes/caesar/c24.png` (rainbow glasses), one of the
+  112 × 112 PNGs used in the All-Chat marketing video. Nothing was fetched from Twitch.
+- **Chosen:** the badge shows one emote, and this one reads best at 40 LEDs.
+- **Terms:** Caesar's own emote. The rights belong to Caesar and the emote's artist, who is not named
   in the source folder.
-- **To change them:** add or remove PNGs here, then run `python3 host/saver_art.py`. Every PNG becomes
-  one scene, in file name order.
+- **To change it:** replace the PNG, then run `python3 host/saver_art.py`.
+
+## Soldering iron: `iron.svg`
+
+Drawn here on 2026-12-25 for the badge. Its tip must stay the leftmost point: the app's smoke rises
+from there.
