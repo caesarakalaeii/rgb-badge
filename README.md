@@ -193,6 +193,8 @@ orca-slicer --load-settings "orca/anet_e12_machine.json;orca/anet_e12_process.js
 
 `gcode/one_plate/one_plate_project.3mf` opens in the Orca app with the settings and the slice in it.
 
+On a warped bed, keep to its middle: both shells on one plate (about 22 h, `--arrange 1` with `back_shell.stl back_shell_left_fan.stl`), and the small parts nested in the two rings (about 4 h), laid out by `plate.py small`, which writes `small_parts.3mf` to slice with `--arrange 0` like `one_plate.3mf`.
+
 `cad/enclosure/export_boards.py` exports both boards from KiCad with their 3D models, placed where the enclosure puts them, into `cad/enclosure/boards.step`, and reports any real part that runs into either shell or either fan. The matrix gets its tall parts only, not the LEDs and 0603 caps. Most models come from the KiCad 3D library in `/usr/share/kicad/3dmodels` (Arch: `kicad-library-3d`); the library has none for the VH and CLIK-Mate connectors, the PDB's buttons and one QFN, so those parts are missing.
 
 ```bash

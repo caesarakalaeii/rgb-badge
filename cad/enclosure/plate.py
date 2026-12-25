@@ -3,8 +3,10 @@ own arrange needs two plates; this hand layout is a pinwheel of the two shells
 and two rings, at least 17 mm from the bed's edges, with a fan cover, a set of
 button pins and one gland of each size inside each ring. Run after
 enclosure.py, which writes the STLs. Writes one_plate.3mf, one object per part,
-for OrcaSlicer with --arrange 0."""
+for OrcaSlicer with --arrange 0. With the argument "small", only the rings and
+what lies in them, in the middle of the bed: small_parts.3mf."""
 
+import sys
 import zipfile
 from itertools import combinations
 from pathlib import Path
@@ -39,6 +41,12 @@ def ring_contents(ring, cover):
 LAYOUT = [("back_shell", True, (17, 22), None), ("back_shell_left_fan", True, (102.2, 201.6), None),
           ("front_ring", False, (206.6, 22), None), ("front_ring", False, (17, 107.2), None)]
 LAYOUT += ring_contents(3, "fan_cover") + ring_contents(2, "fan_cover_left_fan")
+OUTPUT = "one_plate.3mf"
+if "small" in sys.argv[1:]:
+    ring_w, ring_h = e.OUTER[2] - e.OUTER[0], e.OUTER[3] - e.OUTER[1]
+    LAYOUT = [("front_ring", False, (BED / 2 + dx, (BED - ring_h) / 2), None) for dx in (-ring_w - 1.5, 1.5)]
+    LAYOUT += ring_contents(0, "fan_cover") + ring_contents(1, "fan_cover_left_fan")
+    OUTPUT = "small_parts.3mf"
 
 CONTENT_TYPES = ('<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/'
                  'content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.'
@@ -104,10 +112,10 @@ if __name__ == "__main__":
             x0, y0, x1, y1 = room(boxes[ring])
             assert x0 + NEST_GAP <= box[0] and box[2] <= x1 - NEST_GAP and y0 + NEST_GAP <= box[1] \
                 and box[3] <= y1 - NEST_GAP, f"{name} doesn't fit inside its ring: {box}, room {x0, y0, x1, y1}"
-    edge = min(min(box[0], box[1], BED - box[2], BED - box[3]) for box, s in zip(boxes, shell) if s)
-    with zipfile.ZipFile(HERE / "one_plate.3mf", "w", zipfile.ZIP_DEFLATED) as package:
+    edge = min(min(box[0], box[1], BED - box[2], BED - box[3]) for box in boxes)
+    with zipfile.ZipFile(HERE / OUTPUT, "w", zipfile.ZIP_DEFLATED) as package:
         package.writestr("[Content_Types].xml", CONTENT_TYPES)
         package.writestr("_rels/.rels", RELS)
         package.writestr("3D/3dmodel.model", model_xml(parts))
     print(f"{len(parts)} parts on the plate, none too close to another or the purge line; "
-          f"the shells {edge:.1f} mm from the bed's edges")
+          f"{edge:.1f} mm from the bed's edges")

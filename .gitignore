@@ -77,6 +77,7 @@ cad/enclosure/*.step
 cad/enclosure/*.zip
 cad/enclosure/*.log
 cad/enclosure/one_plate.3mf
+cad/enclosure/small_parts.3mf
 # OrcaSlicer's command line leaves this in the working directory
 result.json
 
