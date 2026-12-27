@@ -411,10 +411,30 @@ int main() {
     assert(b.set.meet == 1);
     press(BADGE_MIDDLE);
     assert(b.set.meet == 0);
+    // The settings page's buttons work the same, but cannot open SETUP, nor close it.
+    auto page = [&](uint8_t button, int frames) {
+      in.page_buttons = button;
+      for (int i = 0; i < frames; i++) badge_frame(b, in, out);
+      in.page_buttons = 0, badge_frame(b, in, out);
+    };
+    go(BADGE_LINE_SOUND);
+    page(BADGE_MIDDLE, 1);
+    assert(b.set.sound == 1);
+    page(BADGE_MIDDLE, 1);
+    go(BADGE_LINE_SHOW + 1 + b.set.app);
+    page(BADGE_MIDDLE, 1);
+    assert(!b.menu && b.live);
+    page(BADGE_MIDDLE, (int)(BADGE_MENU_HOLD_S * 60) + 1);
+    assert(b.menu);
+    go(BADGE_LINE_SETUP);
+    page(BADGE_MIDDLE, 1);
+    assert(!b.setup && b.menu);
     // SETUP stops the app and shows its screen until a button; the last line, so the cursor wraps.
     go(BADGE_LINE_SETUP);
     press(BADGE_MIDDLE);
     assert(b.setup && !b.live && !b.menu && badge_blocks == 0);
+    page(BADGE_TOP, 5);
+    assert(b.setup);
     press(BADGE_TOP);
     assert(!b.setup && b.live && !b.menu && badge_blocks == 1);
     menu();
