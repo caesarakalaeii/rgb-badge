@@ -43,6 +43,7 @@ struct BadgeInput {
   // green, blue for each of the 40 x 64 LEDs, row by row from the top left.
   const uint8_t *picture = nullptr;
   Link *link = nullptr;  // the radio to another badge, its `now` set; null without one
+  uint8_t page_buttons = 0;  // as buttons, held on the settings page; they cannot open SETUP
 };
 
 // What an app gets each frame.

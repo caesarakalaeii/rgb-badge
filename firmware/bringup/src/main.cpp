@@ -1461,6 +1461,7 @@ static void ui_frame() {
   streaming = fresh;
   for (int i = 0; i < in.sound_n; i++) samples[i] = (mic_buf[2 * i] >> 8) / 8388608.0f;
   for (int i = 0; i < 3; i++) in.buttons |= !digitalRead(BUTTONS[i]) << i;
+  in.page_buttons = portal.buttons();
   uint32_t t0 = micros();
   in.dt = (t0 - last) * 1e-6f;  // badge_frame() keeps it within reason
   last = t0;
