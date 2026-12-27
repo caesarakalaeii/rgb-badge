@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 #include "core/config.h"
+#include "core/page_buttons.h"
 
 struct PortalSettings {
   BadgeSettings set;
@@ -66,6 +67,7 @@ class SetupPortal {
   Changes changes;
   bool setup = false;
   uint32_t used_at = 0;
+  PageButtons page_buttons;
   PortalServer *serving = nullptr;
 
   PortalSettings seen;  // the server task's own copy
@@ -122,6 +124,17 @@ class SetupPortal {
     xSemaphoreGive(lock);
   }
 
+  // `held`: the buttons held from now on, 0 to 7. Without it: no change.
+  void press(WebServer &web) {
+    const String held = web.arg("held");
+    if (web.hasArg("held") && (held.length() != 1 || held[0] < '0' || held[0] > '7')) return web.send(400, "text/plain", "Not a button");
+    xSemaphoreTake(lock, portMAX_DELAY);
+    if (held.length()) page_buttons.change(held[0] - '0', millis());
+    else page_buttons.still(millis());
+    xSemaphoreGive(lock);
+    web.send(204);
+  }
+
   void run() {
     PortalServer web(80);
     DNSServer dns;
@@ -139,6 +152,9 @@ class SetupPortal {
     });
     web.on("/settings", HTTP_POST, [&web, this] {
       if (from_page(web)) save(web);
+    });
+    web.on("/buttons", HTTP_POST, [&web, this] {
+      if (from_page(web)) press(web);
     });
     web.onNotFound([&web, this] {
       if (!own_network) return web.send(404, "text/plain", "Not found");
@@ -201,6 +217,13 @@ class SetupPortal {
     const bool over = millis() - used_at > SETUP_IDLE_MS;
     xSemaphoreGive(lock);
     return over;
+  }
+  // The BADGE_* buttons held on the page. Once a frame.
+  uint8_t buttons() {
+    xSemaphoreTake(lock, portMAX_DELAY);
+    const uint8_t held = page_buttons.frame(millis());
+    xSemaphoreGive(lock);
+    return held;
   }
   const char *password() const { return secret; }
   String url() const { return "http://" + address.toString() + "/"; }

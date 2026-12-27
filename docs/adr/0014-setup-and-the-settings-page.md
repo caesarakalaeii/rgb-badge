@@ -26,6 +26,9 @@ be able to change them from a phone, whatever its browser.
   as do 10 minutes without a save.
 - **Other web sites cannot reach the settings:** requests need a header of the page's own, and an address or a
   `.local` name as the host.
+- **The page has the badge's three buttons.** They work like the real ones, also held, but cannot open SETUP or forget the
+  networks in it: otherwise anyone on the network could change the passwords. While one is held the page keeps saying so. If the badge
+  hears nothing for 1 s, it lets go.
 - **Which network:** one the badge knows, such as the owner's hotspot. It looks again
   every 3 s, and the matrix counts down. If none comes up within 20 s, the
   badge opens its own, `BADGE-` and four digits of its hardware address. One it has found by then gets 10 s more
@@ -51,6 +54,8 @@ be able to change them from a phone, whatever its browser.
 - `badge-` and its four digits with `.local` stays the same when the badge's address changes, where the phone or PC can look it up.
 - The page uses plain HTTP. On a shared network, someone who can read its traffic sees the passwords saved, and anyone on it
   could set an update password while SETUP is open. Use the badge's own network or your own hotspot.
+- Anyone on the same network can press the page's buttons too.
+- Opening RADAR, SYNC, DUEL or TAG with the page's buttons ends the page. Only the badge's own buttons lead back.
 - Networks and passwords are stored unencrypted. Whoever has the badge and a USB cable can read them.
 - Bluetooth takes about 72 kB of internal RAM. Measured with the rail off: 90 kB were left with MEET on.
 - With WIFI on as well, `badge` had 22 kB left, less than the 30 kB the LEDs' DMA buffer needs, so the matrix could

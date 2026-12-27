@@ -54,6 +54,9 @@ button.small{font-size:19px;padding:5px 10px}
 .secured{display:grid;gap:14px}
 .tools{display:flex;gap:6px}
 .tools button{min-height:32px;display:grid;place-items:center}
+.keys{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.keys button{min-height:56px;padding:8px 4px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.keys button.held{background:var(--fg);border-color:var(--fg)}
 button:disabled{opacity:.35;cursor:default}
 .scene.shown{border-color:var(--green)}
 .scene input[type=text]{border:0;background:none;padding:4px 0}
@@ -75,7 +78,8 @@ dialog .row>:first-child{flex:none}
 </style>
 <main>
 <header class="top"><img src="logo.svg" alt="40C3"><h1>Model<span>_</span> Badge</h1></header>
-<section class="stick"><h2>Preview</h2><div class="preview"><canvas id="matrix" width="320" height="512" aria-label="Badge preview"></canvas></div></section>
+<div class="stick" style="display:grid;gap:18px"><section><h2>Preview</h2><div class="preview"><canvas id="matrix" width="320" height="512" aria-label="Badge preview"></canvas></div></section>
+<section><h2>Buttons</h2><div class="body"><div class="keys" id="keys"><button>Top</button><button>Middle</button><button>Bottom</button></div></div></section></div>
 <div style="display:grid;gap:18px">
 <section><h2>Name</h2><div class="body">
 <input id="name" type="text" maxlength="10" autocomplete="off" spellcheck="false" aria-label="Name">
@@ -192,6 +196,7 @@ function ask(title,text,yes,no='Cancel'){
   })
 }
 const tell=(title,text)=>ask(title,text,'OK','')
+const noAnswer=()=>tell('Badge','The badge does not answer. Is its Wi-Fi on?')
 const SWITCHES=['sound','meet','hello','five','wifi']
 const light=()=>[...$('light').children].forEach((b,i)=>b.classList.toggle('lit',i<state.light))
 function lock(){
@@ -257,14 +262,48 @@ function take(settings){
   if(![...$('hold').options].some(o=>+o.value===state.hold))$('hold').append(make('option',{textContent:state.hold}))
   show()
 }
-const call=options=>fetch('settings',{...options,headers:{'X-Badge':'1'}})
+const call=(options,path='settings')=>fetch(path,{...options,headers:{'X-Badge':'1'}})
 async function talk(options){
   try{
     const reply=await call(options)
     if(reply.ok)return await reply.json()
     await tell('Badge',await reply.text())
-  }catch{await tell('Badge','The badge does not answer. Is its Wi-Fi on?')}
+  }catch{await noAnswer()}
 }
+const REPEAT_MS=200,ANSWER_MS=3000
+const keys=[...$('keys').children],moves=[]
+let held=0,sending=false,wake=()=>{}
+function hold(next){
+  if(next===held)return
+  held=next;moves.push(next);wake()
+  keys.forEach((key,i)=>key.classList.toggle('held',!!(held>>i&1)))
+  if(!sending)sendKeys()
+}
+async function sendKeys(){
+  sending=true
+  try{
+    while(moves.length||held){
+      const body=new URLSearchParams(moves.length?{held:moves.shift()}:{})
+      const reply=await call({method:'POST',body,signal:AbortSignal.timeout(ANSWER_MS)},'buttons')
+      if(!reply.ok)throw reply
+      if(held&&!moves.length)await new Promise(done=>{wake=done;setTimeout(done,REPEAT_MS)})
+    }
+  }catch{
+    hold(0);moves.length=0
+    if(!$('ask').open)noAnswer()
+  }
+  sending=false
+}
+keys.forEach((key,i)=>{
+  const down=()=>hold(held|1<<i),up=()=>hold(held&~(1<<i)),pushes=e=>e.key===' '||e.key==='Enter'
+  key.onpointerdown=e=>{if(e.button===0){key.setPointerCapture(e.pointerId);down()}}
+  key.onpointerup=key.onpointercancel=key.onlostpointercapture=key.onblur=up
+  key.onkeydown=e=>{if(pushes(e)){e.preventDefault();down()}}
+  key.onkeyup=e=>{if(pushes(e))up()}
+  key.oncontextmenu=e=>e.preventDefault()
+})
+onblur=()=>hold(0)
+document.addEventListener('visibilitychange',()=>{if(document.hidden)hold(0)})
 async function watchSetup(){
   if(!saved||document.hidden)return
   try{

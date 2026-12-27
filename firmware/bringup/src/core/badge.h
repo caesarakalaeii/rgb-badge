@@ -167,8 +167,9 @@ inline bool badge_choose(Badge &b, int app) {
   return !b.menu;
 }
 
-// The menu's answer to the buttons pressed in this frame.
-inline void badge_menu(Badge &b, uint8_t pressed, float dt) {
+// The menu's answer to the buttons pressed in this frame. at_hand: those held on the badge itself. SETUP
+// needs one of them, or anyone on the network could open it and change the passwords.
+inline void badge_menu(Badge &b, uint8_t pressed, uint8_t at_hand, float dt) {
   b.idle = pressed ? 0 : b.idle + dt;
   if (b.idle > BADGE_MENU_IDLE_S && b.live) {
     b.menu = b.edit = false;
@@ -198,7 +199,7 @@ inline void badge_menu(Badge &b, uint8_t pressed, float dt) {
     b.set.meet = !b.set.meet;
     meet_begin(b.meet);
   } else if (line == BADGE_LINE_SETUP) {
-    badge_setup_open(b);
+    if (at_hand & BADGE_MIDDLE) badge_setup_open(b);
   } else if (line >= 0) {
     if (line != b.set.app || !b.live) {
       b.set.app = (uint8_t)line;
@@ -247,28 +248,29 @@ inline void badge_frame(Badge &b, const BadgeInput &in, BadgeGrb grb) {
     const MeetEvent e = b.meet.event;
     if (e == MEET_HIGH_FIVE ? !b.set.look.five : !b.set.look.hello) b.meet.event = MEET_NONE;
   }
-  uint8_t pressed = in.buttons & ~b.held, released = b.held & ~in.buttons;
-  b.held = in.buttons;
+  const uint8_t buttons = in.buttons | (b.setup ? 0 : in.page_buttons);  // in SETUP only the badge's own count
+  uint8_t pressed = buttons & ~b.held, released = b.held & ~buttons;
+  b.held = buttons;
   if (b.setup) {  // a button closes it when it is let go: until then it may become top and bottom together
     constexpr uint8_t BOTH = BADGE_TOP | BADGE_BOTTOM;
-    if (!in.buttons) {
+    if (!buttons) {
       if (b.setup_down) return badge_setup_close(b);
       b.setup_locked = false;
     } else if (!b.setup_locked) {
       b.setup_down |= pressed;
-      if ((b.setup_down & BOTH) == BOTH && (in.buttons & BOTH) == BOTH) b.setup_reset = b.setup_locked = true, b.setup_down = 0;
+      if ((b.setup_down & BOTH) == BOTH && (buttons & BOTH) == BOTH) b.setup_reset = b.setup_locked = true, b.setup_down = 0;
     }
     return setup_draw(b.screen, badge_scale(b), grb);
   }
   if (b.menu) {
-    badge_menu(b, pressed, dt);
-    if (!b.menu && in.buttons & BADGE_MIDDLE) b.swallow = BADGE_MIDDLE;
+    badge_menu(b, pressed, in.buttons, dt);
+    if (!b.menu && buttons & BADGE_MIDDLE) b.swallow = BADGE_MIDDLE;
   } else {
     // A short middle press is the app's, on its release; a long one opens the menu.
     if (released & BADGE_MIDDLE && !(b.swallow & BADGE_MIDDLE)) pressed |= BADGE_MIDDLE;
     else pressed &= ~BADGE_MIDDLE;
     if (released & BADGE_MIDDLE) b.swallow = 0;
-    b.hold = in.buttons & BADGE_MIDDLE ? b.hold + dt : 0;
+    b.hold = buttons & BADGE_MIDDLE ? b.hold + dt : 0;
     if (b.hold >= badge_menu_hold(b)) b.menu = true, b.edit = false, b.sel = badge_line_of(b, (int8_t)b.set.app), b.idle = b.hold = 0;
   }
   if (b.setup) {
@@ -277,7 +279,7 @@ inline void badge_frame(Badge &b, const BadgeInput &in, BadgeGrb grb) {
     badge_menu_draw(b, grb);
   } else {
     BadgeFrame f = {dt, {in.acc[0], in.acc[1], in.acc[2]}, {in.gyro[0], in.gyro[1], in.gyro[2]},
-                    b.set.sound ? in.sound : nullptr, b.set.sound ? in.sound_n : 0, (uint8_t)(in.buttons & ~b.swallow),
+                    b.set.sound ? in.sound : nullptr, b.set.sound ? in.sound_n : 0, (uint8_t)(buttons & ~b.swallow),
                     pressed, badge_scale(b), &b.set.best[b.set.app], 0, in.picture,
                     b.set.name, b.set.meet ? &b.meet : nullptr, &b.set.look};
     if (in.link && BADGE_APPS[b.set.app].link) {
