@@ -1144,8 +1144,8 @@ C. **Decide the fix.** If A and B hold, the PDB needs the shifter: a bodge
 
   `x1` runs the radio to another badge without an app, so without the rail
   (ADR 0015): a line a second with the other badge's name, the signal both
-  ways, the distance by FTM, the zone, the shared clock and how many FTM
-  sessions failed. Wi-Fi and MEET are off meanwhile, port 23 with them.
+  ways, the zone and the shared clock. Wi-Fi and MEET are off meanwhile,
+  port 23 with them.
   `x0` ends it. Run on cc:8c on 2026-12-27 without another badge: it starts
   with 97 kB of internal RAM left and gives the radio back to Wi-Fi and MEET.
 

@@ -21,21 +21,20 @@ struct Side {
 };
 static Side A, B;  // A has the lower id
 static uint32_t now;
-static int dbm = -50, cm = 300, loss = 30;
+static int dbm = -50, loss = 30;
 static void (*tap)(const Side &from, const LinkPacket &);  // sees every packet sent
 
 static void boot(Side &s, uint32_t id, uint32_t ms, const char *app) {
-  const uint8_t ap[6] = {};
   badge_end(s.b);
   s = {};
   s.b.set = BADGE_DEFAULTS, s.b.set.app = (uint8_t)badge_app_index(app);
   s.boot = ms, s.on = true, s.acc[1] = 1;
-  link_begin(s.l, id, ap);
+  link_begin(s.l, id);
   assert(badge_begin(s.b, id * 77 + 5));
 }
 static void both(const char *app) {
   boot(A, 0xbb49cc8c, 1000, app), boot(B, 0xbb49cd10, 90000, app);  // the ids of the two real ones
-  now = 0, dbm = -50, cm = 300, loss = 30, tap = nullptr;
+  now = 0, dbm = -50, loss = 30, tap = nullptr;
 }
 static void frame(Side &s, Side &to) {
   if (!s.on) return;
@@ -47,7 +46,6 @@ static void frame(Side &s, Side &to) {
   s.sent = now;
   if (tap) tap(s, s.l.out);
   if (to.on && rand() % 100 >= loss) link_receive(to.l, (const uint8_t *)&s.l.out, sizeof s.l.out, dbm + rand() % 5 - 2, now + to.boot);
-  if (link_measures(s.l) && rand() % 5 == 0) link_range(s.l, cm + rand() % 200 - 100, now + s.boot);
 }
 static void run(float seconds) {
   for (int i = 0; i < seconds * 60; i++) now += i % 3 ? 17 : 16, frame(A, B), frame(B, A);
@@ -91,20 +89,16 @@ int main() {
   p.version++, assert(!take(p, sizeof p)), p.version--;
   p.id = A.l.id, assert(!take(p, sizeof p));
 
-  // They find each other, share a clock although one has run for longer, and both know the distance one of them measures.
+  // They find each other, share a clock although one has run for longer, and agree how near they are.
   both("RADAR");
   run(5);
-  assert(link_same(A.l) && link_same(B.l) && !link_measures(A.l) && link_measures(B.l));
+  assert(link_same(A.l) && link_same(B.l));
   assert(abs((int)(link_clock(A.l) - link_clock(B.l))) < 30);
-  assert(link_ranged(A.l) && link_ranged(B.l) && fabsf(link_metres(A.l) - 3) < 1 && fabsf(link_metres(B.l) - 3) < 1);
-  assert(A.l.zone == LZ_CLOSE);
-  dbm = -80, cm = 2000, run(6);
+  assert(A.l.zone == LZ_CLOSE && B.l.zone == LZ_CLOSE);
+  dbm = -80, run(6);
   assert(A.l.zone == LZ_FAR && B.l.zone == LZ_FAR);
-  cm = 100, run(6);  // a body between them: a weak signal, but the way is short
-  assert(A.l.zone == LZ_CLOSE);
-  // Knocked together, that distance is 0 from now on, also in the other apps.
-  dbm = -30, cm = 250, run(6), bump(), run(1);
-  assert(link_metres(A.l) < 2 && link_metres(B.l) < 2 && A.b.set.best[badge_app_index("RADAR")] > 150);
+  dbm = -30, run(6);
+  assert(A.l.zone == LZ_TOUCH && B.l.zone == LZ_TOUCH);
   // A stranger further away does not take over; one that is much nearer does, unless the app holds on.
   p = B.l.out, p.id = 77;
   assert(!link_receive(A.l, (uint8_t *)&p, sizeof p, -40, A.l.now));

@@ -158,9 +158,9 @@ for t in test/test_*.cpp; do g++ -std=c++17 -O2 -Isrc -o /tmp/t "$t" && /tmp/t |
 RADAR, SYNC, DUEL and TAG talk to another badge that runs the same app (RADAR sees one in any of the four). They need no network: the badges talk directly over the Wi-Fi radio, so a badge leaves its Wi-Fi network and pauses MEET while one of these apps runs: no OTA update, stream or settings page until it is left ([ADR 0015](docs/adr/0015-two-badges.md)).
 
 - To start DUEL or TAG, knock the badges together, or press both middle buttons within 2.5 s.
-- The distance comes from the radio's time of flight and is good to a metre or two at best. The radio cannot tell the direction. Knock the badges together once in RADAR to set the distance to 0; each badge keeps that.
-- How near counts as TOUCH, CLOSE and ROOM is set by `LINK_ZONE_DBM` and `LINK_ZONE_M` in `src/core/link.h`. These are first guesses, not yet tried on the badges.
-- `x1` on the USB console runs the radio without an app and prints a line a second, for trying distances without a power bank; `x0` ends it.
+- How near the other badge is comes from its signal, in dB; the radio cannot tell the direction. RADAR shows the strength and the zone, TOUCH, CLOSE, ROOM or FAR. The limits are `LINK_ZONE_DBM` in `src/core/link.h`. CLOSE has been tried with two badges and fits; the others are still guesses.
+- Both badges need the same version of this firmware's packets (`LINK_VERSION`), or they do not see each other.
+- `x1` on the USB console runs the radio without an app and prints a line a second, for trying the signal without a power bank; `x0` ends it.
 
 #### Files on the card
 

@@ -281,9 +281,7 @@ inline void badge_frame(Badge &b, const BadgeInput &in, BadgeGrb grb) {
                     pressed, badge_scale(b), &b.set.best[b.set.app], 0, in.picture,
                     b.set.name, b.set.meet ? &b.meet : nullptr, &b.set.look};
     if (in.link && BADGE_APPS[b.set.app].link) {
-      static const int RADAR = badge_app_index("RADAR");
       f.link = in.link;
-      f.link->zero = RADAR < 0 ? 0 : b.set.best[RADAR];  // RADAR keeps the distance's zero there
       link_tick(*f.link, BADGE_APPS[b.set.app].link, b.set.name, f.acc, f.pressed & BADGE_MIDDLE);
     }
     BADGE_APPS[b.set.app].frame(b.state, f, grb);
