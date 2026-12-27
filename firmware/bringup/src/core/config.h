@@ -62,6 +62,7 @@ inline std::string config_json(const BadgeSettings &s, const NetConfig &net, con
         const LookScene &c = l.scenes[i];
         return c.art[0] && !built_in.has(c.art) ? "" : config_scene(c.on, c.art, c.text);
       }) : config_list(built_in.n, [&](int i) { return config_scene(true, built_in.names[i], ""); }));
+  add("flip", flag(s.flip)), add("link", config_quote(s.link));
   add("networks", config_list(net.n, [&](int i) { return config_quote(net.nets[i].ssid); }));
   add("setup", flag(setup_open)), add("ota", flag(net.ota[0])), add("stream", flag(net.stream[0]));
   return out + "}";
@@ -88,6 +89,16 @@ template <class Each> inline bool config_split(const std::string &v, char mark, 
     if (end > at && !each(v.substr(at, end - at))) return false;
     at = end + 1;
   }
+  return true;
+}
+
+// A link for a QR code, or nothing.
+inline bool config_link(const std::string &v, char out[QR_TEXT_MAX + 1]) {
+  if (v.size() > (size_t)QR_TEXT_MAX) return false;
+  for (char c : v)
+    if (c <= ' ' || c > '~') return false;
+  memset(out, 0, QR_TEXT_MAX + 1);
+  memcpy(out, v.data(), v.size());
   return true;
 }
 
@@ -130,6 +141,8 @@ inline bool config_apply(BadgeSettings &s, NetConfig &net, const ConfigScenes &b
   if (key == "five") return config_number(v, 0, 1, l.five);
   if (key == "hold") return config_number(v, 0, LOOK_HOLD_MAX_S, l.hold_s);
   if (key == "theme") return config_number(v, 0, LOOK_OWN_THEME, l.theme);
+  if (key == "flip") return config_number(v, 0, 1, s.flip);
+  if (key == "link") return config_link(v, s.link);
   if (key == "scenes") return config_scenes(l, v, built_in);
   if (key == "app") {
     int app = badge_app_index(v.c_str());

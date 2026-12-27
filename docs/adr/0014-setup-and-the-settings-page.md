@@ -28,6 +28,15 @@ be able to change them from a phone, whatever its browser.
 - **The page has the badge's three buttons.** They work like the real ones, also held, but cannot open SETUP: otherwise
   anyone on the network could change the passwords. While one is held the page keeps saying so. If the badge
   hears nothing for 1 s, it lets go.
+- **The preview shows the matrix live,** up to ten times a second. Changes show once they are saved. In SETUP it stays dark.
+  The brightest LED is always drawn at full brightness, whatever the badge's brightness.
+- **The live picture and the buttons share one open connection,** a WebSocket on port 81 with its own task
+  (`src/hardware/page_link.h`). The page asks for each picture, so none pile up on a slow network. A picture is
+  3840 bytes, four bits per colour, and is only sent if it changed, or every 2 s as a sign of life.
+- **Browsers let any web site open a WebSocket,** so the page has to say a random key first. It gets the key with the
+  settings, which other sites cannot read.
+- **Upside down, the badge can show a link as a QR code.** The page has the switch and the link, up to 78 characters:
+  a code of 33 modules is the largest that fits. The app waits meanwhile. Not in RADAR, SYNC, DUEL or TAG.
 - **Which network:** one the badge knows, such as the owner's hotspot. It looks again
   every 3 s, and the matrix counts down. If none comes up within 20 s, the
   badge opens its own, `BADGE-` and four digits of its hardware address.
@@ -47,7 +56,7 @@ be able to change them from a phone, whatever its browser.
 - `badge-` and its four digits with `.local` stays the same when the badge's address changes, where the phone or PC can look it up.
 - The page uses plain HTTP. On a shared network, someone who can read its traffic sees the passwords saved, and anyone on it
   could set an update password while SETUP is open. Use the badge's own network or your own hotspot.
-- Anyone on the same network can press the page's buttons too.
+- Anyone on the same network can press the page's buttons, watch the matrix and change the link too.
 - Opening RADAR, SYNC, DUEL or TAG with the page's buttons ends the page. Only the badge's own buttons lead back.
 - Networks and passwords are stored unencrypted. Whoever has the badge and a USB cable can read them.
 - Bluetooth takes about 72 kB of internal RAM. Measured with the rail off: 90 kB were left with MEET on.
