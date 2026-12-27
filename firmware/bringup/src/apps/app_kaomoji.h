@@ -411,7 +411,8 @@ inline void kaomoji_app_frame(void *state, BadgeFrame &f, BadgeGrb grb) {
 
   // The buttons.
   if (f.look->theme != a.set_theme) a.theme = a.set_theme = f.look->theme;
-  if (f.pressed & BADGE_MIDDLE) a.theme = a.theme >= KAO_THEMES - 1 ? 0 : a.theme + 1, a.hop_v -= 15;
+  const int themes = f.look->theme == LOOK_OWN_THEME ? LOOK_OWN_THEME + 1 : KAO_THEMES;  // the owner's colours come round too, if they are set
+  if (f.pressed & BADGE_MIDDLE) a.theme = (a.theme + 1) % themes, a.hop_v -= 15;
   uint8_t poke = f.pressed & BADGE_TOP ? BADGE_TOP : f.pressed & BADGE_BOTTOM ? BADGE_BOTTOM : 0;
   if (poke) {
     a.pokes = poke == a.poke && a.poke_t > 0 && a.pokes < 9 ? a.pokes + 1 : 1;
