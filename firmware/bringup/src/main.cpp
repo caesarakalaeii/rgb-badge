@@ -154,6 +154,8 @@ static void net_name(char name[SETUP_LINE_MAX + 1]) {
 
 static bool net_on, net_up, net_own;  // the radio is on; joined, with the services running; it is the badge's own network
 
+static const int OTA_STALL_MS = 10000;  // how long an upload may pause; the PC gives up after as long
+
 static void net_services_start() {
 #ifndef BADGE
   server.begin();
@@ -165,9 +167,12 @@ static void net_services_start() {
   if (net_config.ota[0]) {
     ArduinoOTA.setMdnsEnabled(false);  // it would start the one above again
     ArduinoOTA.setPassword(net_config.ota);
+    ArduinoOTA.setTimeout(OTA_STALL_MS);
     ArduinoOTA.onStart([] {
       rail_off("OTA update");  // nothing watches the rail during the upload
       disableLoopWDT();  // the upload holds loop() for some 40 s
+      beacons.stop();    // Bluetooth takes radio time and makes Wi-Fi sleep between packets, and each kB waits for an answer
+      WiFi.setSleep(false);
     });
     ArduinoOTA.onError([](ota_error_t) { enableLoopWDT(); });  // on success the board restarts
     ArduinoOTA.begin();
