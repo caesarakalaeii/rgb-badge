@@ -28,6 +28,10 @@ static void test_values() {
   for (const char *bad : {"0", "9", "", "-1", "1x", "0008"}) assert(!set("light", bad));
   assert(set("app", "SNAKE") && shows("\"app\":\"SNAKE\"") && !set("app", "NOPE"));
   assert(set("hidden", "SNAKE,JUMP") && shows("\"hidden\":[\"JUMP\",\"SNAKE\"]") && !set("hidden", "NOPE") && set("hidden", "") && !s.hidden);
+  const char *link = "https://manuals.blinkyparts.com/de/k/blinkenrocket-mini/";
+  assert(shows("\"flip\":false,\"link\":\"\"") && set("flip", "1") && set("link", link) && s.flip && !strcmp(s.link, link) && shows(link));
+  for (const std::string &bad : {std::string("a b"), std::string("a\nb"), std::string("\xc3\xa4"), std::string(QR_TEXT_MAX + 1, 'x')}) assert(!set("link", bad));
+  assert(!strcmp(s.link, link) && set("link", std::string(QR_TEXT_MAX, 'x')) && strlen(s.link) == QR_TEXT_MAX && set("link", "") && !*s.link);
   s.best[3] = 9;
   assert(!set("unknown", "1") && s.best[3] == 9 && set("scores", "reset") && !s.best[3]);
 }

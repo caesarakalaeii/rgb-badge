@@ -7,7 +7,7 @@
 
 constexpr size_t SETTINGS_KEY_SIZE = 16;  // NVS allows 15 characters
 constexpr char SETTINGS_APP[] = "app", SETTINGS_SOUND[] = "sound", SETTINGS_WIFI[] = "wifi", SETTINGS_LIGHT[] = "light",
-               SETTINGS_NAME[] = "name", SETTINGS_MEET[] = "meet", SETTINGS_LOOK[] = "look";
+               SETTINGS_NAME[] = "name", SETTINGS_MEET[] = "meet", SETTINGS_LOOK[] = "look", SETTINGS_FLIP[] = "flip", SETTINGS_LINK[] = "link";
 
 inline void settings_best_key(char key[SETTINGS_KEY_SIZE], const char *app) { snprintf(key, SETTINGS_KEY_SIZE, "best.%s", app); }
 inline void settings_hide_key(char key[SETTINGS_KEY_SIZE], const char *app) { snprintf(key, SETTINGS_KEY_SIZE, "hide.%s", app); }
@@ -53,6 +53,8 @@ template <class Store> BadgeSettings settings_load(Store &store) {
   if (store.isKey(SETTINGS_LOOK) && store.getBytes(SETTINGS_LOOK, &set.look, sizeof set.look) != sizeof set.look) set.look = BADGE_DEFAULT_LOOK;
   look_check(set.look);
   if (store.isKey(SETTINGS_NAME)) store.getString(SETTINGS_NAME, set.name, sizeof set.name);
+  set.flip = store.getUChar(SETTINGS_FLIP, set.flip);
+  if (store.isKey(SETTINGS_LINK)) store.getString(SETTINGS_LINK, set.link, sizeof set.link);
   for (int i = 0; i < BADGE_APP_COUNT; i++) {
     settings_best_key(key, BADGE_APPS[i].name);
     set.best[i] = store.getUShort(key, 0);
@@ -72,6 +74,8 @@ template <class Store> bool settings_save(Store &store, const BadgeSettings &now
   if (now.wifi != was.wifi) ok &= store.putUChar(SETTINGS_WIFI, now.wifi) > 0;
   if (memcmp(&now.look, &was.look, sizeof now.look)) ok &= store.putBytes(SETTINGS_LOOK, &now.look, sizeof now.look) > 0;
   if (now.meet != was.meet) ok &= store.putUChar(SETTINGS_MEET, now.meet) > 0;
+  if (now.flip != was.flip) ok &= store.putUChar(SETTINGS_FLIP, now.flip) > 0;
+  if (strcmp(now.link, was.link)) ok &= store.putString(SETTINGS_LINK, now.link) > 0 || !*now.link;  // it counts the characters
   if (strcmp(now.name, was.name)) ok &= store.putString(SETTINGS_NAME, now.name) > 0;
   for (int i = 0; i < BADGE_APP_COUNT; i++) {
     if ((now.hidden ^ was.hidden) >> i & 1) {

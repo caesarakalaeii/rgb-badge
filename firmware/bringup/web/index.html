@@ -58,7 +58,6 @@ button.small{font-size:19px;padding:5px 10px}
 .keys button{min-height:56px;padding:8px 4px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .keys button.held{background:var(--fg);border-color:var(--fg)}
 button:disabled{opacity:.35;cursor:default}
-.scene.shown{border-color:var(--green)}
 .scene input[type=text]{border:0;background:none;padding:4px 0}
 .preview{display:grid;justify-items:center;gap:12px;padding:14px}
 canvas{width:100%;max-width:230px;background:#050805;border:2px solid var(--fill);image-rendering:pixelated}
@@ -78,7 +77,7 @@ dialog .row>:first-child{flex:none}
 </style>
 <main>
 <header class="top"><img src="logo.svg" alt="40C3"><h1>Model<span>_</span> Badge</h1></header>
-<div class="stick" style="display:grid;gap:18px"><section><h2>Preview</h2><div class="preview"><canvas id="matrix" width="320" height="512" aria-label="Badge preview"></canvas></div></section>
+<div class="stick" style="display:grid;gap:18px"><section><h2 >Preview</h2><div class="preview"><canvas id="matrix" width="320" height="512" aria-label="Badge preview"></canvas></div></section>
 <section><h2>Buttons</h2><div class="body"><div class="keys" id="keys"><button>Top</button><button>Middle</button><button>Bottom</button></div></div></section></div>
 <div style="display:grid;gap:18px">
 <section><h2>Name</h2><div class="body">
@@ -96,6 +95,9 @@ dialog .row>:first-child{flex:none}
 <fieldset><legend>Brightness</legend><div class="steps" id="light"></div></fieldset>
 <label class="row"><span>Sound</span><input class="switch" id="sound" type="checkbox"></label>
 <button class="quiet" id="scores">Reset high scores</button></div></section>
+<section><h2>QR code</h2><div class="body">
+<label class="row"><span>Show upside down</span><input class="switch" id="flip" type="checkbox"></label>
+<label>Link<input id="link" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false"></label></div></section>
 <section><h2>Meet</h2><div class="body">
 <label class="row"><span>Meet other badges</span><input class="switch" id="meet" type="checkbox"></label>
 <label class="row"><span>Say hello</span><input class="switch" id="hello" type="checkbox"></label>
@@ -116,66 +118,51 @@ dialog .row>:first-child{flex:none}
 <div class="bar"><div><button class="quiet" id="undo">Undo</button><button id="save">Save</button></div></div>
 <dialog id="ask"><h2 id="askTitle"></h2><form id="askForm" method="dialog" class="body"><p id="askText"></p><div class="row"><button class="quiet" id="askNo" type="button">Cancel</button><button id="askYes" value="yes"></button></div></form></dialog>
 <script>
-const GLYPHS={"A":"edef7fdef7b","B":"1edef7edef7e","C":"ede318c636e","D":"1edef7bdef7e","E":"1fc631ec631f","F":"1fc631ec6318","G":"ede31bdef6e","H":"1bdef7fdef7b","I":"1e6318c6319e","J":"718c631ef6e","K":"1bdefdcf6f7b","L":"18c6318c631f","M":"1bffff58c631","N":"13deffffef79","O":"edef7bdef6e","P":"1edef7ec6318","Q":"edef7bdedc3","R":"1edef7edef7b","S":"fc630e18c7e","T":"1f6318c6318c","U":"1bdef7bdef6e","V":"1bdef7bdedc4","W":"118c635ffffb","X":"1bdedc476f7b","Y":"1bdef6e6318c","Z":"1f18cc66631f","0":"edeffffef6e","1":"6778c6318cf","2":"ed8c666631f","3":"1e18c6e18c7e","4":"1bdef7f18c63","5":"1fc631e18c7e","6":"ec631edef6e","7":"1f18cc66318c","8":"edef6edef6e","9":"edef6f18c6e",".":"18c","-":"1ef0000","_":"3ff","^":"476f6000000","!":"c6318c6018c","?":"ed8c666018c",":":"318003180","+":"319f63000","/":"318cc666318","<":"333318c30c3",">":"186186319998"},W=40,H=64,CELL=8,NAME_ROWS=12
+const NAME_CHARS="ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_^!?:+/<>",W=40,H=64,CELL=8
 const COLOURS=['#75b54b','#dfeed5','#13aea3','#999fcd','#b78fbf','#eb5d9d','#eb6f83','#f28931','#fab93e']
 const OWN_THEME=5
 const RAINBOW='conic-gradient(red,#ff0,#0f0,#0ff,#00f,#f0f,red)'
 const THEMES=[['#90ff00','#ff5000'],['#00b0ff','#ff2090'],['#ff30a0','#30c0ff'],['#ff8000','#90ff00'],[RAINBOW]]
-const SMALL={"A":11245,"B":27566,"C":14627,"D":27502,"E":31143,"F":31140,"G":14699,"H":23533,"I":29847,"J":4714,"K":23469,"L":18727,"M":24557,"N":27501,"O":11114,"P":27556,"Q":11123,"R":27565,"S":14478,"T":29842,"U":23407,"V":23402,"W":23549,"X":23213,"Y":23186,"Z":29351,"0":31599,"1":11415,"2":25255,"3":25230,"4":23497,"5":31118,"6":14831,"7":29266,"8":31727,"9":31694,".":2,"-":448,"_":7,"^":10752,"!":9346,"?":25218,":":1040,"+":1488,"/":4772,"<":5393,">":17492}
-const WORDS={iron:'SOLDER WITH ME!',citizens:'40C3 MODEL_ CITIZENS',allchat:'ALLCH.AT',motto:'ONE OVERLAY. EVERY PLATFORM.',emote:'CAES.AR'}
 const LABELS={iron:'Soldering iron',logo:'40C3 logo',citizens:'Model_ Citizens',allchat:'All-Chat',motto:'All-Chat motto',emote:'Emote'}
 const SCENES_MAX=8,LINE_MAX=10
 const TRASH='<svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M6 1h4v2h4v2H2V3h4zM3 6h10v9H3zm2 2v5h2V8zm4 0v5h2V8z"/></svg>'
 const $=id=>document.getElementById(id),clone=v=>JSON.parse(JSON.stringify(v))
-let saved,state,shown=0,logo=null,forget=[],added=[],resetScores=false
+let saved,state,picture=null,forget=[],added=[],resetScores=false
 const make=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e}
-const lit=(c,x,y)=>GLYPHS[c]&&(BigInt('0x'+GLYPHS[c])>>BigInt(44-y*5-x))&1n
 const ctx=$('matrix').getContext('2d')
 function led(x,y,c){ctx.fillStyle=c;ctx.beginPath();ctx.arc((x+.5)*CELL,(y+.5)*CELL,CELL*.38,0,7);ctx.fill()}
-function wrap(text){
-  const lines=[]
-  for(text=text.trim();text&&lines.length<5;text=text.trimStart()){
-    let take=text.length
-    if(take>LINE_MAX){take=text.lastIndexOf(' ',LINE_MAX);if(take<1)take=LINE_MAX}
-    lines.push(text.slice(0,take));text=text.slice(take)
+const LIVE_BRIGHT=255,LIVE_FADE=.93
+let peak=1
+const brightest=()=>picture.reduce((most,pair)=>Math.max(most,pair>>4,pair&15),1)
+function draw(){
+  ctx.clearRect(0,0,W*CELL,H*CELL)
+  if(picture)peak=Math.max(brightest(),peak*LIVE_FADE)
+  const shades=Array.from({length:16},(_,level)=>Math.round(LIVE_BRIGHT*Math.min(1,level/peak)**.625))
+  const level=i=>picture?shades[i%2?picture[i>>1]&15:picture[i>>1]>>4]:0
+  for(let y=0,i=0;y<H;y++)for(let x=0;x<W;x++,i+=3){
+    const c=[level(i),level(i+1),level(i+2)]
+    led(x,y,c.some(Boolean)?`rgb(${c})`:'#101510')
   }
-  return lines
-}
-function draw(time=0){
-  if(!state)return
-  ctx.clearRect(0,0,320,512)
-  for(let y=0;y<H;y++)for(let x=0;x<W;x++)led(x,y,'#101510')
-  const name=state.name,w=name.length*6-1,run=w>W?Math.floor(time/70)%(w+14):0
-  for(let y=0;y<9;y++)for(let x=0;x<W;x++){
-    const at=w>W?(x+run)%(w+14):x-Math.floor((W-w)/2)
-    if(at>=0&&at<w&&at%6<5&&lit(name[Math.floor(at/6)],at%6,y))led(x,y+1,state.colour)
-  }
-  const scene=state.scenes[shown]
-  if(!scene)return
-  if(scene.art==='logo')return logo&&logo.forEach(([x,y])=>led(x,y+NAME_ROWS,'#75b54b'))
-  const lines=wrap(scene.art?WORDS[scene.art]||'':scene.text.toUpperCase()),top=NAME_ROWS+Math.floor((H-NAME_ROWS-lines.length*8)/2)
-  lines.forEach((line,n)=>{const left=Math.floor((W-line.length*4+1)/2)
-    ;[...line].forEach((c,i)=>{for(let b=0;b<15;b++)if(SMALL[c]>>(14-b)&1)led(left+i*4+b%3,top+n*8+Math.floor(b/3),'#dfeed5')})})
 }
 function scenes(){
   $('scenes').replaceChildren(...state.scenes.map((s,i)=>{
     const on=make('input',{type:'checkbox',className:'switch',checked:s.on,onchange:()=>s.on=on.checked})
     on.setAttribute('aria-label','Show scene')
-    const text=make('input',{type:'text',value:s.art?LABELS[s.art]||s.art:s.text,maxLength:27,readOnly:!!s.art,oninput:()=>{s.text=text.value;draw()}})
+    const text=make('input',{type:'text',value:s.art?LABELS[s.art]||s.art:s.text,maxLength:27,readOnly:!!s.art,oninput:()=>s.text=text.value})
     text.setAttribute('aria-label','Scene text')
-    const up=make('button',{className:'quiet small',textContent:'Up',disabled:!i,onclick:e=>{e.stopPropagation();state.scenes.splice(i-1,0,...state.scenes.splice(i,1));shown=i-1;scenes()}})
-    return make('div',{className:'scene'+(i===shown?' shown':''),onclick:()=>{if(shown!==i){shown=i;document.querySelectorAll('.scene').forEach((e,n)=>e.classList.toggle('shown',n===i));draw()}}},on,text,make('div',{className:'tools'},...(s.art?[]:[bin(i)]),up))
-  }));$('add').disabled=state.scenes.length>=SCENES_MAX;draw()
+    const up=make('button',{className:'quiet small',textContent:'Up',disabled:!i,onclick:()=>{state.scenes.splice(i-1,0,...state.scenes.splice(i,1));scenes()}})
+    return make('div',{className:'scene'},on,text,make('div',{className:'tools'},...(s.art?[]:[bin(i)]),up))
+  }));$('add').disabled=state.scenes.length>=SCENES_MAX
 }
 function bin(i){
-  const b=make('button',{className:'quiet small',innerHTML:TRASH,onclick:e=>{e.stopPropagation();state.scenes.splice(i,1);shown=Math.max(0,Math.min(shown,state.scenes.length-1));scenes()}})
+  const b=make('button',{className:'quiet small',innerHTML:TRASH,onclick:()=>{state.scenes.splice(i,1);scenes()}})
   b.setAttribute('aria-label','Delete text');return b
 }
 function colours(){
-  const presets=COLOURS.map(c=>{const b=make('input',{type:'radio',name:'colour',checked:c===state.colour,onchange:()=>{state.colour=c;colours();draw()}});b.style.setProperty('--c',c);b.setAttribute('aria-label',c);return b})
+  const presets=COLOURS.map(c=>{const b=make('input',{type:'radio',name:'colour',checked:c===state.colour,onchange:()=>{state.colour=c;colours()}});b.style.setProperty('--c',c);b.setAttribute('aria-label',c);return b})
   const own=!COLOURS.includes(state.colour),pick=make('input',{type:'color',value:state.colour,className:own?'picked':''})
   const paint=c=>pick.style.setProperty('--c',c)
-  pick.oninput=()=>{state.colour=pick.value;paint(pick.value);draw()}
+  pick.oninput=()=>{state.colour=pick.value;paint(pick.value)}
   pick.onchange=colours
   pick.setAttribute('aria-label','Pick a colour')
   paint(own?state.colour:'var(--wheel)')
@@ -197,7 +184,8 @@ function ask(title,text,yes,no='Cancel'){
 }
 const tell=(title,text)=>ask(title,text,'OK','')
 const noAnswer=()=>tell('Badge','The badge does not answer. Is its Wi-Fi on?')
-const SWITCHES=['sound','meet','hello','five','wifi']
+const SWITCHES=['sound','meet','hello','five','wifi','flip']
+const LINK_MAX=78
 const light=()=>[...$('light').children].forEach((b,i)=>b.classList.toggle('lit',i<state.light))
 function lock(){
   for(const e of document.querySelectorAll('.locked'))e.hidden=saved.setup
@@ -205,7 +193,7 @@ function lock(){
 }
 function show(){
   lock()
-  $('name').value=state.name;$('hold').value=state.hold
+  $('name').value=state.name;$('hold').value=state.hold;$('link').value=state.link
   for(const id of SWITCHES)$(id).checked=state[id]
   $('light').replaceChildren(...Array.from({length:8},(_,i)=>{const b=make('input',{type:'radio',name:'light',checked:i+1===state.light,onchange:()=>{state.light=i+1;light()}});b.setAttribute('aria-label',i+1);return b}));light()
   $('app').replaceChildren(...state.apps.map(a=>make('option',{textContent:a,selected:a===state.app})))
@@ -218,13 +206,19 @@ function show(){
   $('networks').replaceChildren(...state.networks.map((n,i)=>make('div',{className:'row'},make('span',{textContent:n}),make('button',{className:'quiet small',textContent:'Remove',onclick:async()=>{if(await ask('Wi-Fi',`Remove ${n}?`,'Remove')){state.networks.splice(i,1);added=added.filter(a=>a[0]!==n);forget.push(n);show()}}}))))
   scenes()
 }
-$('name').oninput=e=>{state.name=[...e.target.value.toUpperCase()].filter(c=>c===' '||GLYPHS[c]).join('');draw()}
+$('name').oninput=e=>{state.name=[...e.target.value.toUpperCase()].filter(c=>c===' '||NAME_CHARS.includes(c)).join('')}
 for(const id of SWITCHES)$(id).onchange=e=>state[id]=e.target.checked
+$('link').onchange=e=>{
+  const typed=e.target.value.trim()
+  state.link=typed&&(/^[a-z][a-z\d+.-]*:/i.test(typed)?typed:'https://'+typed)
+  try{state.link=new URL(state.link).href}catch{}
+  e.target.value=state.link
+}
 $('hold').onchange=e=>state.hold=+e.target.value
 $('app').onchange=e=>state.app=e.target.value
 for(const id of ['face','extras'])$(id).oninput=e=>{state[id]=e.target.value;ownTheme()}
 $('scores').onclick=async()=>{if(await ask('High scores','Reset the high scores of all games?','Reset'))resetScores=true}
-$('add').onclick=()=>{state.scenes.push({on:true,text:'HELLO'});shown=state.scenes.length-1;scenes()}
+$('add').onclick=()=>{state.scenes.push({on:true,text:'HELLO'});scenes()}
 $('join').onclick=async()=>{
   const name=$('ssid').value,pass=$('pass').value
   if(!name)return
@@ -239,10 +233,12 @@ $('save').onclick=async()=>{
   const changed=[['ota','update'],['stream','streaming']].filter(([id])=>$(id).value)
   if(changed.some(([id])=>$(id).value.length<8))return tell('Passwords','A password needs at least 8 characters.')
   if(changed.length&&!await ask('Passwords',`Change the ${changed.map(([,label])=>label).join(' and ')} password?`,'Change'))return
+  if(state.link.length>LINK_MAX)return tell('QR code',`The link can have ${LINK_MAX} characters. This one has ${state.link.length}.`)
+  if(state.flip&&!state.link)return tell('QR code','Add a link first.')
   if(saved.wifi&&!state.wifi&&!await ask('Wi-Fi','This page then only opens with SETUP.','Turn off'))return
   const form=new URLSearchParams(),differs=id=>JSON.stringify(state[id])!==JSON.stringify(saved[id])
   if(differs('name')&&state.name.trim())form.append('name',state.name)
-  for(const id of ['colour','light','hold','app','theme','face','extras'])if(differs(id))form.append(id,state[id])
+  for(const id of ['colour','light','hold','app','theme','face','extras','link'])if(differs(id))form.append(id,state[id])
   for(const id of SWITCHES)if(differs(id))form.append(id,+state[id])
   if(differs('hidden'))form.append('hidden',state.hidden.join(','))
   if(differs('scenes'))form.append('scenes',state.scenes.map(s=>[+s.on,s.art,s.art?'':s.text].join(',')).join('\n'))
@@ -257,12 +253,11 @@ $('save').onclick=async()=>{
 }
 function take(settings){
   saved=settings;state=clone(settings);forget=[];added=[];resetScores=false
-  shown=Math.min(shown,Math.max(0,state.scenes.length-1))
   $('ota').value=$('stream').value='';$('ota').placeholder=state.ota?'Set':'Not set';$('stream').placeholder=state.stream?'Set':'Not set'
   if(![...$('hold').options].some(o=>+o.value===state.hold))$('hold').append(make('option',{textContent:state.hold}))
   show()
 }
-const call=(options,path='settings')=>fetch(path,{...options,headers:{'X-Badge':'1'}})
+const call=options=>fetch('settings',{...options,headers:{'X-Badge':'1'}})
 async function talk(options){
   try{
     const reply=await call(options)
@@ -270,30 +265,39 @@ async function talk(options){
     await tell('Badge',await reply.text())
   }catch{await noAnswer()}
 }
-const REPEAT_MS=200,ANSWER_MS=3000
-const keys=[...$('keys').children],moves=[]
-let held=0,sending=false,wake=()=>{}
+const HOLD_MS=300,SILENCE_MS=5000,RETRY_MS=2000
+const keys=[...$('keys').children]
+let held=0,link=null,opening=false,lastHeard=0
+const linked=()=>link?.readyState===WebSocket.OPEN
 function hold(next){
   if(next===held)return
-  held=next;moves.push(next);wake()
+  if(!linked()&&next){noAnswer();next=0}
+  held=next
+  if(linked())link.send(next)
   keys.forEach((key,i)=>key.classList.toggle('held',!!(held>>i&1)))
-  if(!sending)sendKeys()
 }
-async function sendKeys(){
-  sending=true
+async function openLink(){
+  if(link||opening||document.hidden)return
+  opening=true
   try{
-    while(moves.length||held){
-      const body=new URLSearchParams(moves.length?{held:moves.shift()}:{})
-      const reply=await call({method:'POST',body,signal:AbortSignal.timeout(ANSWER_MS)},'buttons')
-      if(!reply.ok)throw reply
-      if(held&&!moves.length)await new Promise(done=>{wake=done;setTimeout(done,REPEAT_MS)})
+    const key=(await call({signal:AbortSignal.timeout(SILENCE_MS)})).headers.get('X-Link')
+    if(!key||document.hidden)return
+    const socket=link=new WebSocket(`ws://${location.hostname}:81/live`)
+    socket.binaryType='arraybuffer';lastHeard=Date.now()
+    socket.onopen=()=>{socket.send(key);socket.send('n')}
+    socket.onmessage=({data})=>{
+      if(link!==socket)return
+      lastHeard=Date.now();picture=new Uint8Array(data);draw();socket.send('n')
     }
-  }catch{
-    hold(0);moves.length=0
-    if(!$('ask').open)noAnswer()
-  }
-  sending=false
+    socket.onclose=()=>{if(link===socket)closeLink()}
+  }catch{}finally{opening=false}
 }
+function closeLink(){
+  const socket=link
+  hold(0);link=picture=null;socket?.close();draw()
+}
+setInterval(()=>{if(held&&linked())link.send('s')},HOLD_MS)
+setInterval(()=>{if(link&&Date.now()-lastHeard>SILENCE_MS)closeLink();openLink()},RETRY_MS)
 keys.forEach((key,i)=>{
   const down=()=>hold(held|1<<i),up=()=>hold(held&~(1<<i)),pushes=e=>e.key===' '||e.key==='Enter'
   key.onpointerdown=e=>{if(e.button===0){key.setPointerCapture(e.pointerId);down()}}
@@ -303,7 +307,7 @@ keys.forEach((key,i)=>{
   key.oncontextmenu=e=>e.preventDefault()
 })
 onblur=()=>hold(0)
-document.addEventListener('visibilitychange',()=>{if(document.hidden)hold(0)})
+document.addEventListener('visibilitychange',()=>document.hidden?closeLink():openLink())
 async function watchSetup(){
   if(!saved||document.hidden)return
   try{
@@ -311,11 +315,9 @@ async function watchSetup(){
     if(setup!==saved.setup){saved.setup=setup;lock()}
   }catch{}
 }
-const img=new Image()
-img.onload=()=>{const c=make('canvas',{width:W,height:H-NAME_ROWS}),g=c.getContext('2d',{willReadFrequently:true});g.drawImage(img,0,0,W,H-NAME_ROWS);const d=g.getImageData(0,0,W,H-NAME_ROWS).data;logo=[];for(let i=0;i<W*(H-NAME_ROWS);i++)if(d[i*4+3]>110)logo.push([i%W,Math.floor(i/W)]);draw()}
-img.src='logo.svg'
-talk().then(settings=>settings&&take(settings))
+draw()
+talk().then(settings=>{if(settings){take(settings);openLink()}})
 setInterval(watchSetup,3000)
-setInterval(()=>{if(state&&state.name.length>6)draw(performance.now())},70)
+setInterval(()=>{if(picture&&peak>brightest())draw()},70)
 </script>
 </html>

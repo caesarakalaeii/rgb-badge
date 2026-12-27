@@ -33,6 +33,7 @@
 #include "hardware/beacon_radio.h"
 #include "hardware/led.h"
 #include "hardware/pd.h"
+#include "hardware/qr_encode.h"
 #include "hardware/setup_portal.h"
 #include "hardware/spectrum.h"
 #include "hardware/wifi_pick.h"
@@ -279,12 +280,20 @@ static void setup_show() {
   screen = {};
   if (net_own) {
     net_name(screen.lines[0]), strcpy(screen.lines[1], "PASSWORD"), strcpy(screen.lines[2], portal.password());
-    return setup_qr(screen, (String("WIFI:T:WPA;S:") + screen.lines[0] + ";P:" + portal.password() + ";;").c_str());
+    return qr_encode(screen.qr, (String("WIFI:T:WPA;S:") + screen.lines[0] + ";P:" + portal.password() + ";;").c_str(), SETUP_QR_VERSION);
   }
   IPAddress ip = WiFi.localIP();
   snprintf(screen.lines[0], sizeof screen.lines[0], "%u.%u.", ip[0], ip[1]);
   snprintf(screen.lines[1], sizeof screen.lines[1], "%u.%u", ip[2], ip[3]);
-  setup_qr(screen, portal.url().c_str());
+  qr_encode(screen.qr, portal.url().c_str(), SETUP_QR_VERSION);
+}
+
+// The link in the settings as a QR code, for when the badge is turned upside down.
+static void link_qr_make() {
+  static char made[sizeof ui.set.link];
+  if (!strcmp(made, ui.set.link)) return;
+  strcpy(made, ui.set.link);
+  qr_encode(ui.link_qr, made, QR_VERSION);
 }
 
 // What the page changed, on the running badge.
@@ -1462,10 +1471,12 @@ static void ui_frame() {
   for (int i = 0; i < in.sound_n; i++) samples[i] = (mic_buf[2 * i] >> 8) / 8388608.0f;
   for (int i = 0; i < 3; i++) in.buttons |= !digitalRead(BUTTONS[i]) << i;
   in.page_buttons = portal.buttons();
+  link_qr_make();
   uint32_t t0 = micros();
   in.dt = (t0 - last) * 1e-6f;  // badge_frame() keeps it within reason
   last = t0;
   badge_frame(ui, in, led_grb);
+  if (!ui.setup) portal.show(led_grb);  // SETUP shows a password
   draw_us += micros() - t0;
   if (!leds_wait()) return rail_off("badge: no frame");
   rail_until = millis() + RAIL_HOLD_MS;
