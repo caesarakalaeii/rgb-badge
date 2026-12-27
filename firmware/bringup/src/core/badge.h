@@ -63,6 +63,9 @@ struct Badge {
   Meet meet;        // the badges about, while set.meet
   bool setup;       // SETUP is open: no app runs, the matrix shows `screen`
   SetupScreen screen;
+  uint8_t setup_down;  // the buttons pressed in SETUP since all were up
+  bool setup_wait;     // SETUP takes no button until all are up
+  bool setup_reset;    // top and bottom were pressed together: the platform forgets the networks and clears this
 };
 
 inline float badge_menu_hold(const Badge &b) { return BADGE_APPS[b.set.app].holds_middle ? BADGE_MENU_HOLD_LONG_S : BADGE_MENU_HOLD_S; }
@@ -145,6 +148,7 @@ inline void badge_end(Badge &b) {
 inline void badge_setup_open(Badge &b) {
   badge_stop(b);
   b.menu = b.edit = false, b.setup = true, b.screen = {};
+  b.setup_down = 0, b.setup_wait = true, b.setup_reset = false;
   strcpy(b.screen.lines[0], "SETUP"), strcpy(b.screen.lines[1], "WAIT");
 }
 
@@ -245,8 +249,15 @@ inline void badge_frame(Badge &b, const BadgeInput &in, BadgeGrb grb) {
   }
   uint8_t pressed = in.buttons & ~b.held, released = b.held & ~in.buttons;
   b.held = in.buttons;
-  if (b.setup) {  // any button closes it
-    if (pressed) return badge_setup_close(b);
+  if (b.setup) {  // a button closes it when it is let go: until then it may become top and bottom together
+    constexpr uint8_t BOTH = BADGE_TOP | BADGE_BOTTOM;
+    if (!in.buttons) {
+      if (b.setup_down) return badge_setup_close(b);
+      b.setup_wait = false;
+    } else if (!b.setup_wait) {
+      b.setup_down |= pressed;
+      if ((b.setup_down & BOTH) == BOTH && (in.buttons & BOTH) == BOTH) b.setup_reset = b.setup_wait = true, b.setup_down = 0;
+    }
     return setup_draw(b.screen, badge_scale(b), grb);
   }
   if (b.menu) {

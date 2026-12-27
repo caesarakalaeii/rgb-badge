@@ -266,18 +266,23 @@ static bool setup_own_network() {
   return net_own;
 }
 
-static void setup_show() {
+// How to get to the page at `at`: while nobody has joined the badge's own network, how to join it.
+static void setup_show(IPAddress at, bool join) {
   SetupScreen &screen = ui.screen;
   screen = {};
-  if (net_own) {
+  if (join) {
     net_name(screen.lines[0]), strcpy(screen.lines[1], "PASSWORD"), strcpy(screen.lines[2], portal.password());
+    con.printf("setup: join %s\n", screen.lines[0]);
     return setup_qr(screen, (String("WIFI:T:WPA;S:") + screen.lines[0] + ";P:" + portal.password() + ";;").c_str());
   }
-  IPAddress ip = WiFi.localIP();
-  snprintf(screen.lines[0], sizeof screen.lines[0], "%u.%u.", ip[0], ip[1]);
-  snprintf(screen.lines[1], sizeof screen.lines[1], "%u.%u", ip[2], ip[3]);
+  snprintf(screen.lines[0], sizeof screen.lines[0], "%u.%u.", at[0], at[1]);
+  snprintf(screen.lines[1], sizeof screen.lines[1], "%u.%u", at[2], at[3]);
+  if (!net_own) strcpy(screen.lines[2], "TOP+BOTTOM"), strcpy(screen.lines[3], "NEW WIFI");  // the two buttons: badge_frame()
+  con.printf("setup: %s\n", portal.url().c_str());
   setup_qr(screen, portal.url().c_str());
 }
+
+static bool setup_again;  // SETUP is to look for a network anew
 
 // What the page changed, on the running badge.
 static void page_apply(const BadgeSettings &was, const NetConfig &net_was) {
@@ -287,6 +292,7 @@ static void page_apply(const BadgeSettings &was, const NetConfig &net_was) {
   if (!memcmp(&net_config, &net_was, sizeof net_config)) return;
   if (!net_save(settings, net_config)) con.println("page: networks NOT saved");
   if (net_up) net_services_stop(), net_services_start();  // with the new passwords
+  if (net_own && net_config.n && memcmp(net_config.nets, net_was.nets, sizeof net_config.nets)) setup_again = true;  // onto the network just given
 }
 
 // The settings page, for as long as the badge is on a network.
@@ -308,26 +314,41 @@ static void page_poll() {
 }
 
 // SETUP: shows how to reach the page, which may then change networks and passwords too. Without a
-// known network for SETUP_JOIN_MS the badge opens its own.
+// known network for SETUP_JOIN_MS the badge opens its own. What it shows follows the network: the
+// address once joined, also after the page has given it a network. Top and bottom pressed together
+// forget the networks, and it starts again with the badge's own.
 static void setup_poll() {
   static const uint32_t SETUP_JOIN_MS = 20000;
-  static bool open, shown;
+  static bool open, shown, shown_join;
   static uint32_t since;
+  static IPAddress shown_at;
   if (!ui.setup) {
     if (open) portal.close_setup(), open = false;
     return;
   }
-  if (!open) open = true, shown = false, since = millis(), portal.open_setup();
-  if (portal.setup_over()) return badge_setup_close(ui);
-  if (shown) return;
-  const bool joined = !net_own && net_up && WiFi.status() == WL_CONNECTED;
-  if (!joined && !net_own) {
-    if (net_config.n && millis() - since < SETUP_JOIN_MS) return;
-    if (!setup_own_network()) return badge_setup_close(ui);
+  if (!open || ui.setup_reset || setup_again) {
+    if (ui.setup_reset) {
+      net_forget_all(net_config);
+      con.println(net_save(settings, net_config) ? "setup: networks forgotten" : "setup: networks NOT saved");
+    }
+    if (open && net_on) net_stop();
+    if (!open || ui.setup_reset) portal.open_setup();
+    open = true, shown = ui.setup_reset = setup_again = false, since = millis();
+    ui.screen = {};
+    strcpy(ui.screen.lines[0], "SETUP"), strcpy(ui.screen.lines[1], "WAIT");
   }
-  if (!portal.serves(net_own ? WiFi.softAPIP() : WiFi.localIP())) return;  // page_poll() starts it
-  setup_show();
-  shown = true;
+  if (portal.setup_over()) return badge_setup_close(ui);
+  if (!net_own) {
+    if (net_up && WiFi.status() == WL_CONNECTED) since = millis();
+    else if (net_config.n && millis() - since < SETUP_JOIN_MS) return;
+    else if (!setup_own_network()) return badge_setup_close(ui);
+  }
+  const IPAddress at = net_own ? WiFi.softAPIP() : WiFi.localIP();
+  if (!portal.serves(at)) return;  // page_poll() starts it
+  const bool join = net_own && !WiFi.softAPgetStationNum();
+  if (shown && join == shown_join && at == shown_at) return;
+  setup_show(at, join);
+  shown = true, shown_join = join, shown_at = at;
 }
 
 static const uint8_t EXPECTED[] = {0x41, 0x48, 0x49, 0x52, 0x6A};  // INA226, TMP102 x2, AP33772S, IMU
