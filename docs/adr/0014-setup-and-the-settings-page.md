@@ -28,7 +28,8 @@ be able to change them from a phone, whatever its browser.
 - **The page has the badge's three buttons.** They work like the real ones, also held, but cannot open SETUP: otherwise
   anyone on the network could change the passwords. While one is held the page keeps saying so. If the badge
   hears nothing for 1 s, it lets go.
-- **Which network:** one the badge knows, such as the owner's hotspot. If none comes up within 20 s, the
+- **Which network:** one the badge knows, such as the owner's hotspot. It looks again
+  every 3 s, and the matrix counts down. If none comes up within 20 s, the
   badge opens its own, `BADGE-` and four digits of its hardware address.
 - **The matrix shows** a QR code (the page's address, or the login to the badge's own network), and the same as text.
 - **The badge's own network** has eight random digits as its password, new each time. They are in the QR code too.

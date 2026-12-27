@@ -433,6 +433,11 @@ int main() {
     go(BADGE_LINE_SETUP);
     press(BADGE_MIDDLE);
     assert(b.setup && !b.live && !b.menu && badge_blocks == 0);
+    assert(!strcmp(b.screen.lines[0], "SETUP") && !strcmp(b.screen.lines[1], "WAIT"));
+    for (auto [ms, text] : {std::pair<uint32_t, const char *>{20000, "WAIT 20"}, {19001, "WAIT 20"}, {19000, "WAIT 19"}, {1, "WAIT 1"}}) {
+      setup_wait(b.screen, ms);
+      assert(!strcmp(b.screen.lines[1], text));
+    }
     page(BADGE_TOP, 5);
     assert(b.setup);
     press(BADGE_TOP);
