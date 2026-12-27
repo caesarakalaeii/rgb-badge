@@ -1,11 +1,12 @@
 // g++ -std=c++17 -O2 -Wall -Wextra -Isrc -o /tmp/test_settings test/test_settings.cpp && /tmp/test_settings
-// Host check of src/core/settings_store.h.
+// Host check of src/core/settings_store.h and src/core/net_config.h.
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <map>
 #include <string>
+#include "core/net_config.h"
 #include "core/settings_store.h"
 #include "card.h"
 
@@ -76,5 +77,14 @@ int main() {
   was = set, set.best[SNAKE] = 120;
   assert(settings_save(old, set, was) && settings_load(old).best[SNAKE] == 120);
 
-  puts("settings_store.h ok");
+  // Networks forgotten stay forgotten: the empty list is loaded as one, so those of wifi_secret.h are not taken again.
+  FakeStore wifi;
+  NetConfig net = {}, back_net;
+  assert(!net_load(wifi, back_net));
+  assert(net_add(net, "home", "password1") && net_add(net, "phone", "password2") && net_set_password(net.ota, "update-me"));
+  assert(net_save(wifi, net) && net_load(wifi, back_net) && back_net.n == 2 && !strcmp(back_net.nets[1].ssid, "phone"));
+  net_forget_all(net);
+  assert(net_save(wifi, net) && net_load(wifi, back_net) && back_net.n == 0 && !strcmp(back_net.ota, "update-me"));
+
+  puts("settings_store.h and net_config.h ok");
 }

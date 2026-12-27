@@ -411,7 +411,8 @@ inline void kaomoji_app_frame(void *state, BadgeFrame &f, BadgeGrb grb) {
 
   // The buttons.
   if (f.look->theme != a.set_theme) a.theme = a.set_theme = f.look->theme;
-  if (f.pressed & BADGE_MIDDLE) a.theme = a.theme >= KAO_THEMES - 1 ? 0 : a.theme + 1, a.hop_v -= 15;
+  const int themes = f.look->theme == LOOK_OWN_THEME ? LOOK_OWN_THEME + 1 : KAO_THEMES;  // the owner's colours come round too, if they are set
+  if (f.pressed & BADGE_MIDDLE) a.theme = (a.theme + 1) % themes, a.hop_v -= 15;
   uint8_t poke = f.pressed & BADGE_TOP ? BADGE_TOP : f.pressed & BADGE_BOTTOM ? BADGE_BOTTOM : 0;
   if (poke) {
     a.pokes = poke == a.poke && a.poke_t > 0 && a.pokes < 9 ? a.pokes + 1 : 1;
@@ -461,11 +462,7 @@ inline void kaomoji_app_frame(void *state, BadgeFrame &f, BadgeGrb grb) {
   kao_colours(a, *f.look, theme);
   kao_show(a, theme, f.light, grb);
   kao_name(f.name, m.time, theme[1], f.light, grb);
-  if (f.meet && f.meet->event == MEET_HIGH_FIVE) {
-    uint8_t c[3];
-    badge_colour(f.light, theme[1], c);
-    badge_text(grb, (LED_W - badge_text_width(f.meet->event_name)) / 2, LED_H - 6, f.meet->event_name, c);
-  }
+  if (f.meet && f.meet->event == MEET_HIGH_FIVE) badge_centre(grb, LED_H - 6, f.meet->event_name, theme[1], f.light, f.meet->event_t);
 }
 
 constexpr BadgeApp APP_KAOMOJI = {"KAOMOJI", BADGE_SHOW, sizeof(KaoApp), true, kaomoji_app_start, kaomoji_app_frame};

@@ -26,8 +26,10 @@ static void test_name() {
   char name[BADGE_NAME_MAX + 1] = "OLD";
   assert(badge_clean_name(name, "bimsy", 5) && !strcmp(name, "BIMSY"));
   assert(badge_clean_name(name, "  a\x01\xff b  ", 8) && !strcmp(name, "A B"));
-  assert(badge_clean_name(name, "abcdefghijklmn", 14) && !strcmp(name, "ABCDEFGHIJ"));
-  assert(!badge_clean_name(name, "\n\x80  ", 4) && !strcmp(name, "ABCDEFGHIJ"));
+  const std::string LONG(100, 'x');
+  assert(badge_clean_name(name, LONG.c_str(), LONG.size()) && strlen(name) == BADGE_NAME_MAX);
+  assert(badge_clean_name(name, "abcdefghijklmn", 14) && !strcmp(name, "ABCDEFGHIJKLMN"));
+  assert(!badge_clean_name(name, "\n\x80  ", 4) && !strcmp(name, "ABCDEFGHIJKLMN"));
   for (const NameGlyph &g : NAME_GLYPHS) {
     assert(badge_glyph(g.c));
     for (const char *row : g.rows) assert(strlen(row) == NAME_GLYPH_W);
@@ -43,6 +45,22 @@ static void test_name() {
   for (int y = 0; y < SAVER_TOP; y++)
     for (int x = 0; x < LED_W; x++) moved |= saver_name_at("ABCDEFGHIJ", 0, x, y) != saver_name_at("ABCDEFGHIJ", 1, x, y);
   assert(moved);
+  // The small text: still where it fits; else it runs through, and is never gone for longer than the gap.
+  static BadgeGrb was, grb;
+  const uint8_t WHITE[3] = {9, 9, 9};
+  auto small = [&](const char *text, float time) {
+    memcpy(was, grb, sizeof grb), memset(grb, 0, sizeof grb);
+    badge_centre(grb, 20, text, WHITE, 1, time);
+    int n = 0;
+    for (int x = 0; x < LED_W; x++)
+      for (int y = 0; y < LED_H; y++) n += led_pixel(grb, x, y)[0] > 0;
+    return n;
+  };
+  small("TENLETTERS", 0), small("TENLETTERS", 3);
+  assert(!memcmp(was, grb, sizeof grb));
+  small("ELEVENCHARS", 0), small("ELEVENCHARS", 1);
+  assert(memcmp(was, grb, sizeof grb));
+  for (float time = 0; time < 40; time += 0.05f) assert(small(name, time) > 20);
 }
 
 static void test_beacon() {
@@ -51,6 +69,12 @@ static void test_beacon() {
   size_t n = meet_pack(caesar, raw);
   assert(n == MEET_HEAD + 6 && n + 2 + 3 <= 31);
   assert(meet_parse(raw, n, b) && b.id == caesar.id && b.bumps == 7 && !strcmp(b.name, "CAESAR"));
+  // A name longer than a beacon holds is cut, and what goes out still fits into 31 bytes.
+  MeetBeacon most = {5, 0, ""};
+  assert(badge_clean_name(most.name, "a name of twenty-six chars", 26));
+  n = meet_pack(most, raw);
+  assert(n == MEET_BYTES && n + 2 + 3 <= 31 && meet_parse(raw, n, b) && !strcmp(b.name, "A NAME OF TWENTY"));
+  n = meet_pack(caesar, raw);
   for (size_t cut = 0; cut <= MEET_HEAD; cut++) assert(!meet_parse(raw, cut, b));
   uint8_t longer[MEET_BYTES + 1] = {};
   memcpy(longer, raw, n);

@@ -106,8 +106,8 @@ The badge's mode (`src/core/badge.h`) runs one app at a time and has a menu for 
 - The menu closes on its own after 30 s.
 - The badge keeps the app, the settings and each game's best score over a power cycle. They are stored by the app's name, so changing the app list does not mix them up.
 - MEET (off by default) sends the badge's name over Bluetooth and notices other badges that do the same: KAOMOJI reacts to them, and SAVER says hello. Knocking two badges together is a high five. Anyone nearby can read the name while it is on.
-- SETUP opens the settings page: name, colours, scenes, apps in the menu, networks and passwords. Scan the QR code on the matrix, or type the address under it. The badge uses a network it knows or, after 20 s, opens its own ([ADR 0014](docs/adr/0014-setup-and-the-settings-page.md)). Any button closes it. While WIFI is on, the page is there without SETUP too, for anyone on the same network, but networks and passwords only change while SETUP is open.
-- The name is `UWU` until it is set.
+- SETUP opens the settings page: name, colours, scenes, apps in the menu, networks and passwords. Scan the QR code on the matrix, or type the address under it. The badge uses a network it knows or, after 20 s, opens its own ([ADR 0014](docs/adr/0014-setup-and-the-settings-page.md)). On a network it shows its address, and the code opens the page there; on its own network the code first joins the phone and then opens the page. Once the page has given it a network, it changes over to that. The top and bottom buttons pressed together forget all networks and start again with the badge's own. Any single button closes SETUP. While WIFI is on, the page is there without SETUP too, for anyone on the same network, but networks and passwords only change while SETUP is open.
+- The name is `UWU` until it is set. It can have up to 64 characters: one that does not fit runs through. MEET sends the first 16.
 - No frame shows any colour above 16 of 255.
 
 The sources are in `src/`: `core` (the mode, its menu and settings), `apps`, `art` (pictures and clips, mostly generated), `effects` (fluid, mascot, video) and `hardware` (LEDs, power, sound, Wi-Fi choice).
@@ -158,9 +158,9 @@ for t in test/test_*.cpp; do g++ -std=c++17 -O2 -Isrc -o /tmp/t "$t" && /tmp/t |
 RADAR, SYNC, DUEL and TAG talk to another badge that runs the same app (RADAR sees one in any of the four). They need no network: the badges talk directly over the Wi-Fi radio, so a badge leaves its Wi-Fi network and pauses MEET while one of these apps runs: no OTA update, stream or settings page until it is left ([ADR 0015](docs/adr/0015-two-badges.md)).
 
 - To start DUEL or TAG, knock the badges together, or press both middle buttons within 2.5 s.
-- The distance comes from the radio's time of flight and is good to a metre or two at best. The radio cannot tell the direction. Knock the badges together once in RADAR to set the distance to 0; each badge keeps that.
-- How near counts as TOUCH, CLOSE and ROOM is set by `LINK_ZONE_DBM` and `LINK_ZONE_M` in `src/core/link.h`. These are first guesses, not yet tried on the badges.
-- `x1` on the USB console runs the radio without an app and prints a line a second, for trying distances without a power bank; `x0` ends it.
+- How near the other badge is comes from its signal, in dB; the radio cannot tell the direction. RADAR shows the strength and the zone, TOUCH, CLOSE, ROOM or FAR. The limits are `LINK_ZONE_DBM` in `src/core/link.h`. CLOSE has been tried with two badges and fits; the others are still guesses.
+- Both badges need the same version of this firmware's packets (`LINK_VERSION`), or they do not see each other.
+- `x1` on the USB console runs the radio without an app and prints a line a second, for trying the signal without a power bank; `x0` ends it.
 
 #### Files on the card
 

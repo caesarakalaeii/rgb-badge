@@ -100,6 +100,17 @@ static void test_apps() {
   for (int y = 0; y < LED_H; y++)
     for (int x = 0; x < LED_W; x++) red[y >= SAVER_TOP] += led_pixel(grb, x, y)[1], blue[y >= SAVER_TOP] += led_pixel(grb, x, y)[2];
   assert(k->theme == LOOK_OWN_THEME && blue[1] > 100 && !red[1] && red[0] > 100 && !blue[0]);
+  // The middle button goes through all themes and comes back to the owner's colours; without any, they are left out.
+  auto press = [&] {
+    BadgeFrame f = {};
+    uint16_t best = 0;
+    f.dt = 1 / 60.0f, f.acc[1] = 1, f.light = 1, f.best = &best, f.look = &s.look, f.name = s.name, f.pressed = BADGE_MIDDLE;
+    APP_KAOMOJI.frame(k, f, grb);
+    return k->theme;
+  };
+  for (int i = 0; i < KAO_THEMES; i++) assert(press() == i);
+  assert(press() == LOOK_OWN_THEME);
+  assert(set("theme", "3") && press() == 4 && press() == 0);
   free(k);
 
   for (int v = 0; v < 256; v++) {

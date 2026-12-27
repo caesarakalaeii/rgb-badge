@@ -27,6 +27,13 @@ inline void net_forget(NetConfig &c, const std::string &ssid) {
   }
 }
 
+// Forgets every network, and keeps the passwords for updates and the stream. Once saved, the empty
+// list counts: the networks of wifi_secret.h do not come back.
+inline void net_forget_all(NetConfig &c) {
+  memset(c.nets, 0, sizeof c.nets);
+  c.n = 0;
+}
+
 // An empty password is an open network. A known network gets the new password.
 inline bool net_add(NetConfig &c, const std::string &ssid, const std::string &pass) {
   if (ssid.empty() || ssid.size() > (size_t)NET_SSID_MAX || (!pass.empty() && !net_password_ok(pass))) return false;

@@ -7,15 +7,16 @@
 #include <string.h>
 #include "core/name_font.h"
 
-constexpr int BADGE_NAME_MAX = 10;  // what fits across the matrix in the small font
+constexpr int BADGE_NAME_MAX = 64;  // room for anybody's: what does not fit across the matrix runs through
+constexpr int MEET_NAME_MAX = 16;   // as much of it as a beacon holds
 constexpr char BADGE_DEFAULT_NAME[] = "UWU";
 
-// Capitals, and only what the fonts can show. False if nothing is left; out is then unchanged.
-inline bool badge_clean_name(char out[BADGE_NAME_MAX + 1], const char *in, size_t n) {
-  char clean[BADGE_NAME_MAX + 1] = {};
+// Capitals, and only what the fonts can show, as much as `out` holds. False if nothing is left; out is then unchanged.
+template <size_t SIZE> inline bool badge_clean_name(char (&out)[SIZE], const char *in, size_t n) {
+  char clean[SIZE] = {};
   int have = 0;
   bool seen = false;
-  for (size_t i = 0; i < n && in[i] && have < BADGE_NAME_MAX; i++) {
+  for (size_t i = 0; i < n && in[i] && have < (int)SIZE - 1; i++) {
     char c = in[i] >= 'a' && in[i] <= 'z' ? (char)(in[i] - 'a' + 'A') : in[i];
     if (c == ' ' ? !seen : !name_glyph(c)) continue;
     clean[have++] = c, seen = true;
@@ -28,12 +29,12 @@ inline bool badge_clean_name(char out[BADGE_NAME_MAX + 1], const char *in, size_
 struct MeetBeacon {
   uint32_t id;    // random, new each time MEET is switched on
   uint8_t bumps;  // counts the knocks this badge has felt
-  char name[BADGE_NAME_MAX + 1];
+  char name[MEET_NAME_MAX + 1];
 };
 
 // The beacon as Bluetooth manufacturer data: company, "MC", version, id, bumps, name.
 constexpr uint8_t MEET_MARK[] = {0xFF, 0xFF, 'M', 'C', 1};  // 0xFFFF: the company number for tests
-constexpr size_t MEET_HEAD = sizeof MEET_MARK + 5, MEET_BYTES = MEET_HEAD + BADGE_NAME_MAX;
+constexpr size_t MEET_HEAD = sizeof MEET_MARK + 5, MEET_BYTES = MEET_HEAD + MEET_NAME_MAX;
 
 inline size_t meet_pack(const MeetBeacon &b, uint8_t out[MEET_BYTES]) {
   memcpy(out, MEET_MARK, sizeof MEET_MARK);
@@ -82,7 +83,7 @@ struct MeetPeer {
 struct Meet {
   MeetPeer peers[MEET_PEERS];
   MeetEvent event;                    // the last one, for MEET_NOTICE_S
-  char event_name[BADGE_NAME_MAX + 1];
+  char event_name[MEET_NAME_MAX + 1];
   float event_t;                      // seconds since it
   MeetRange nearest;
   float close_t;                      // seconds someone has been close

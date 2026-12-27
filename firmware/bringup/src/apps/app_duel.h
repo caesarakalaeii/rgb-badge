@@ -155,7 +155,7 @@ inline void duel_draw(DuelApp &a, BadgeFrame &f, BadgeGrb grb) {
       kao_pose(a.kao, here ? KF_HAPPY : KF_CALM, 30, 0.8f, f, grb);
       badge_centre(grb, 1, "DUEL", DUEL_WIN, f.light);
       if (a.left && a.t < 3) badge_centre(grb, 50, "LEFT", DUEL_LOSE, f.light);
-      else badge_centre(grb, 50, here ? link_name(l) : "SEARCH", here ? DUEL_DRAW : RADAR_GREY, f.light);
+      else badge_centre(grb, 50, here ? link_name(l) : "SEARCH", here ? DUEL_DRAW : RADAR_GREY, f.light, a.clock);
       if (here && fmodf(a.clock, 1) < 0.65f) badge_centre(grb, 58, "BUMP ME", DUEL_WIN, f.light);
       else if (!here) snprintf(s, sizeof s, "WINS %u", *f.best), badge_centre(grb, 58, s, RADAR_GREY, f.light);
       break;
@@ -174,7 +174,7 @@ inline void duel_draw(DuelApp &a, BadgeFrame &f, BadgeGrb grb) {
       float in = fminf(a.t / 0.35f, 1), hit = a.t > 0.35f && a.t < 0.6f ? 2 * sinf(a.t * 60) : 0;
       int won = a.cheat ? 1 : duel_beats(a.mine, a.theirs);
       bool blink = a.t > 0.8f && fmodf(a.t, 0.4f) > 0.25f;
-      badge_centre(grb, 1, link_name(l), RADAR_GREY, f.light);
+      badge_centre(grb, 1, link_name(l), RADAR_GREY, f.light, a.t);
       if (a.theirs <= DU_SCISSORS) duel_hand(grb, a.theirs, 13 + (int)hit, (int)(8 + 6 * in), f.light, won > 0 && blink);
       duel_hand(grb, a.mine, 13 - (int)hit, (int)(46 - 6 * in), f.light, won < 0 && blink);
       if (a.t > 0.6f) badge_centre(grb, 30, a.cheat ? "CHEATER" : won > 0 ? "WIN" : won < 0 ? "LOSE" : "DRAW", won > 0 ? DUEL_WIN : won < 0 ? DUEL_LOSE : DUEL_DRAW, f.light);

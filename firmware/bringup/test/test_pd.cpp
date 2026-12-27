@@ -471,14 +471,36 @@ int main() {
     press(BADGE_MIDDLE);
     assert(b.setup && !b.live && !b.menu && badge_blocks == 0);
     assert(!strcmp(b.screen.lines[0], "SETUP") && !strcmp(b.screen.lines[1], "WAIT"));
-    for (auto [ms, text] : {std::pair<uint32_t, const char *>{20000, "WAIT 20"}, {19001, "WAIT 20"}, {19000, "WAIT 19"}, {1, "WAIT 1"}}) {
+    for (auto [ms, text] : {std::pair<uint32_t, const char *>{20000, "WAIT 20"}, {19001, "WAIT 20"}, {19000, "WAIT 19"}, {1, "WAIT 1"}, {0, "JOINING"}}) {
       setup_wait(b.screen, ms);
       assert(!strcmp(b.screen.lines[1], text));
     }
-    page(BADGE_TOP, 5);
-    assert(b.setup);
+    page(BADGE_TOP, 5), page(BADGE_TOP | BADGE_BOTTOM, 5);
+    assert(b.setup && !b.setup_reset);
     press(BADGE_TOP);
     assert(!b.setup && b.live && !b.menu && badge_blocks == 1);
+    // Top and bottom together, the one a little after the other, ask for a new network instead; SETUP stays open.
+    badge_setup_open(b), run(0, 2);
+    in.buttons = BADGE_TOP;
+    for (int i = 0; i < 6; i++) badge_frame(b, in, out);
+    assert(b.setup && !b.setup_reset);
+    in.buttons = BADGE_TOP | BADGE_BOTTOM, badge_frame(b, in, out);
+    assert(b.setup && b.setup_reset);
+    b.setup_reset = false;
+    in.buttons = BADGE_BOTTOM, badge_frame(b, in, out);
+    in.buttons = BADGE_TOP | BADGE_BOTTOM, badge_frame(b, in, out);  // a contact that bounces
+    in.buttons = BADGE_TOP, badge_frame(b, in, out);
+    run(0, 2);
+    assert(b.setup && !b.setup_reset);
+    // One after the other is not together: the first closes it.
+    press(BADGE_BOTTOM);
+    assert(!b.setup && !b.setup_reset && b.live);
+    // The middle button that chose SETUP does not close it when it is let go.
+    in.buttons = BADGE_MIDDLE, badge_frame(b, in, out);
+    badge_setup_open(b), badge_frame(b, in, out), run(0, 1);
+    assert(b.setup);
+    press(BADGE_MIDDLE);
+    assert(!b.setup && b.live && !b.menu);
     menu();
     go(BADGE_LINE_SETUP);
     press(BADGE_BOTTOM);

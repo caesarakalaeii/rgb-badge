@@ -12,6 +12,7 @@ enum : uint8_t { SY_FIREFLY, SY_WAVE, SY_COMET, SY_COUNT };
 struct SyncData {
   uint8_t rev, pattern, theme, swap;  // rev goes up by one with every change: the newer one wins
 };
+constexpr float SYNC_JOINED_S = 2;
 struct SyncApp {
   SyncData me;
   float joined;  // seconds left of the flash when another badge joins
@@ -35,7 +36,7 @@ inline void sync_app_frame(void *state, BadgeFrame &f, BadgeGrb grb) {
   if (f.pressed & BADGE_MIDDLE) a.me.theme = (a.me.theme + 1) % KAO_THEMES;
   if (f.pressed & BADGE_BOTTOM) a.me.swap ^= 1;
   memcpy(l.out.data, &a.me, sizeof a.me);
-  if (both && !a.was) a.joined = 1;
+  if (both && !a.was) a.joined = SYNC_JOINED_S;
   a.was = both, a.joined = fmaxf(0, a.joined - f.dt);
 
   // This badge's part of the picture: all of it, or its left or right half.
@@ -65,7 +66,7 @@ inline void sync_app_frame(void *state, BadgeFrame &f, BadgeGrb grb) {
       if (k > 0) badge_add(grb, x, y, ink, k * f.light);
       if (k2 > 0) badge_add(grb, x, y, accent, k2 * f.light);
     }
-  if (a.joined > 0) badge_centre(grb, 29, link_name(l), theme[1], f.light);
+  if (a.joined > 0) badge_centre(grb, 29, link_name(l), theme[1], f.light, SYNC_JOINED_S - a.joined);
 }
 
 constexpr BadgeApp APP_SYNC = {"SYNC", BADGE_SHOW, sizeof(SyncApp), true, nullptr, sync_app_frame, false, LINK_SYNC};

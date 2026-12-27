@@ -65,9 +65,12 @@ struct Badge {
   Meet meet;        // the badges about, while set.meet
   bool setup;       // SETUP is open: no app runs, the matrix shows `screen`
   SetupScreen screen;
-  QrCode link_qr;   // set.link, from the platform
-  bool flipped;     // upside down: the matrix shows link_qr, and the app waits
-  float turning;    // seconds the badge has been the other way round
+  uint8_t setup_down;  // the buttons pressed in SETUP since all were up
+  bool setup_locked;   // SETUP takes no button until all are up
+  bool setup_reset;    // top and bottom were pressed together: the platform forgets the networks and clears this
+  QrCode link_qr;      // set.link, from the platform
+  bool flipped;        // upside down: the matrix shows link_qr, and the app waits
+  float turning;       // seconds the badge has been the other way round
 };
 
 inline float badge_menu_hold(const Badge &b) { return BADGE_APPS[b.set.app].holds_middle ? BADGE_MENU_HOLD_LONG_S : BADGE_MENU_HOLD_S; }
@@ -150,8 +153,9 @@ inline void badge_end(Badge &b) {
 
 inline void badge_setup_open(Badge &b) {
   badge_stop(b);
-  b.menu = b.edit = false, b.setup = true, b.screen = {};
-  strcpy(b.screen.lines[0], "SETUP"), strcpy(b.screen.lines[1], "WAIT");
+  b.menu = b.edit = false, b.setup = true;
+  b.setup_down = 0, b.setup_locked = true, b.setup_reset = false;
+  setup_begin(b.screen);
 }
 
 // Back to the app; the menu if there is no memory for it.
@@ -262,11 +266,18 @@ inline void badge_frame(Badge &b, const BadgeInput &in, BadgeGrb grb) {
     const MeetEvent e = b.meet.event;
     if (e == MEET_HIGH_FIVE ? !b.set.look.five : !b.set.look.hello) b.meet.event = MEET_NONE;
   }
-  const uint8_t buttons = in.buttons | (b.setup ? 0 : in.page_buttons);
+  const uint8_t buttons = in.buttons | (b.setup ? 0 : in.page_buttons);  // in SETUP only the badge's own count
   uint8_t pressed = buttons & ~b.held, released = b.held & ~buttons;
   b.held = buttons;
-  if (b.setup) {  // any button closes it
-    if (pressed) return badge_setup_close(b);
+  if (b.setup) {  // a button closes it when it is let go: until then it may become top and bottom together
+    constexpr uint8_t BOTH = BADGE_TOP | BADGE_BOTTOM;
+    if (!buttons) {
+      if (b.setup_down) return badge_setup_close(b);
+      b.setup_locked = false;
+    } else if (!b.setup_locked) {
+      b.setup_down |= pressed;
+      if ((b.setup_down & BOTH) == BOTH && (buttons & BOTH) == BOTH) b.setup_reset = b.setup_locked = true, b.setup_down = 0;
+    }
     return setup_draw(b.screen, badge_scale(b), grb);
   }
   if (b.menu) {
@@ -294,9 +305,7 @@ inline void badge_frame(Badge &b, const BadgeInput &in, BadgeGrb grb) {
                     pressed, badge_scale(b), &b.set.best[b.set.app], 0, in.picture,
                     b.set.name, b.set.meet ? &b.meet : nullptr, &b.set.look};
     if (in.link && BADGE_APPS[b.set.app].link) {
-      static const int RADAR = badge_app_index("RADAR");
       f.link = in.link;
-      f.link->zero = RADAR < 0 ? 0 : b.set.best[RADAR];  // RADAR keeps the distance's zero there
       link_tick(*f.link, BADGE_APPS[b.set.app].link, b.set.name, f.acc, f.pressed & BADGE_MIDDLE);
     }
     BADGE_APPS[b.set.app].frame(b.state, f, grb);

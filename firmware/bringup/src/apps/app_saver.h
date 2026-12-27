@@ -479,12 +479,12 @@ inline void saver_meet(const Meet &m, float light, BadgeGrb grb) {
   if (m.event != MEET_ARRIVED && m.event != MEET_HIGH_FIVE) return;
   const char *word = m.event == MEET_HIGH_FIVE ? "HIGH FIVE" : "HELLO";
   static const uint8_t DARK[3] = {0, 0, 0}, GREEN[3] = {3, 7, 2}, WHITE[3] = {6, 6, 7};
-  uint8_t edge[3], text[3];
-  badge_colour(light, GREEN, edge), badge_colour(light, WHITE, text);
+  uint8_t edge[3];
+  badge_colour(light, GREEN, edge);
   for (int y = 0; y < SAVER_BOX_H; y++)
     for (int x = 0; x < LED_W; x++) led_set(grb, x, SAVER_BOX_Y + y, y == 0 || y == SAVER_BOX_H - 1 ? edge : DARK);
   badge_text(grb, (LED_W - badge_text_width(word)) / 2, SAVER_BOX_Y + 3, word, edge);
-  badge_text(grb, (LED_W - badge_text_width(m.event_name)) / 2, SAVER_BOX_Y + 11, m.event_name, text);
+  badge_centre(grb, SAVER_BOX_Y + 11, m.event_name, WHITE, light, m.event_t);
 }
 
 inline void saver_app_frame(void *state, BadgeFrame &f, BadgeGrb grb) {

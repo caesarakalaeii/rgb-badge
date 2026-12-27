@@ -22,11 +22,12 @@ be able to change them from a phone, whatever its browser.
 - **No login.** Whoever is on the same network can open the page and change name, look, scenes, apps and
   switches. The user wanted it without a code.
 - **SETUP in the menu** has to be open to change networks and passwords, so that needs the badge at hand. It stops
-  the app and shows how to reach the page. Any button closes it, as do 10 minutes without a save.
+  the app and shows how to reach the page. Any single button closes it when let go,
+  as do 10 minutes without a save.
 - **Other web sites cannot reach the settings:** requests need a header of the page's own, and an address or a
   `.local` name as the host.
-- **The page has the badge's three buttons.** They work like the real ones, also held, but cannot open SETUP: otherwise
-  anyone on the network could change the passwords. While one is held the page keeps saying so. If the badge
+- **The page has the badge's three buttons.** They work like the real ones, also held, but cannot open SETUP or forget the
+  networks in it: otherwise anyone on the network could change the passwords. While one is held the page keeps saying so. If the badge
   hears nothing for 1 s, it lets go.
 - **The preview shows the matrix live,** up to ten times a second. Changes show once they are saved. In SETUP it stays dark.
   The brightest LED is always drawn at full brightness, whatever the badge's brightness.
@@ -39,8 +40,14 @@ be able to change them from a phone, whatever its browser.
   a code of 33 modules is the largest that fits. The app waits meanwhile. Not in RADAR, SYNC, DUEL or TAG.
 - **Which network:** one the badge knows, such as the owner's hotspot. It looks again
   every 3 s, and the matrix counts down. If none comes up within 20 s, the
-  badge opens its own, `BADGE-` and four digits of its hardware address.
+  badge opens its own, `BADGE-` and four digits of its hardware address. One it has found by then gets 10 s more
+  to let it in.
 - **The matrix shows** a QR code (the page's address, or the login to the badge's own network), and the same as text.
+  It follows the network: on the badge's own, the code changes from the login to the address once a phone has joined.
+- **A network saved over the badge's own** is joined at once, and the matrix shows the address there. If it does not
+  come up within 20 s, the badge opens its own again.
+- **Top and bottom pressed together in SETUP forget all networks**, those of `wifi_secret.h` too, and the badge opens
+  its own with a new password. The update and streaming passwords stay.
 - **The badge's own network** has eight random digits as its password, new each time. They are in the QR code too.
 - **The page** is in `web/`. `web_assets.py` packs it into the firmware.
 - **`src/core/config.h`** turns settings into JSON and takes changes. A save is taken whole or not at all.
@@ -48,7 +55,7 @@ be able to change them from a phone, whatever its browser.
 - **The web server has its own task,** because it can wait seconds for a slow phone. It works on copies,
   and `loop()` puts the changes into the settings.
 - **Passwords only go in.** The page can see whether they are set, not what they are.
-- `wifi_secret.h` still works. It fills the settings until the page has saved networks.
+- `wifi_secret.h` still works. It fills the settings until the page has saved networks, or they were forgotten in SETUP.
 - **MEET pauses during SETUP.** Bluetooth starts after the running app has given its memory back.
 
 ## Consequences

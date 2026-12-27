@@ -15,9 +15,15 @@ struct SetupScreen {
   char lines[SETUP_LINES][SETUP_LINE_MAX + 1];
 };
 
-// While the badge looks for a network: the seconds left.
+inline void setup_begin(SetupScreen &s) {
+  s = {};
+  strcpy(s.lines[0], "SETUP"), strcpy(s.lines[1], "WAIT");
+}
+
+// While the badge looks for a network: the seconds left; 0 if it is over, but one is being joined.
 inline void setup_wait(SetupScreen &s, uint32_t left_ms) {
-  snprintf(s.lines[1], sizeof s.lines[1], "WAIT %u", (unsigned)((left_ms + 999) / 1000 % 100));
+  if (left_ms) snprintf(s.lines[1], sizeof s.lines[1], "WAIT %u", (unsigned)((left_ms + 999) / 1000 % 100));
+  else strcpy(s.lines[1], "JOINING");
 }
 
 inline void setup_draw(const SetupScreen &s, float light, BadgeGrb grb) {
