@@ -197,22 +197,25 @@ static void net_stop() {
 // not come up.
 static void net_join(bool fresh) {
   static const uint32_t NET_RESCAN_MS = 15000;
-  static uint32_t scan_at;
-  if (fresh) scan_at = millis();
+  static const uint32_t SETUP_RESCAN_MS = 3000;  // somebody is waiting, and one scan easily misses a network in a crowd
+  static uint32_t tried_at;
+  static bool joining;  // a network was found, which needs its time
+  if (fresh) tried_at = millis() - NET_RESCAN_MS, joining = false;
   int16_t scanned = WiFi.scanComplete();
   if (WiFi.status() == WL_CONNECTED) {
-    scan_at = millis() + NET_RESCAN_MS;
+    tried_at = millis(), joining = true;
   } else if (scanned >= 0) {
     WifiNetwork known[NET_MAX];
     for (int i = 0; i < net_config.n; i++) known[i] = {net_config.nets[i].ssid, net_config.nets[i].pass};
     int best = wifi_pick(known, net_config.n, scanned, [](int i) { return WiFi.SSID(i); }, [](int i) { return WiFi.RSSI(i); });
-    if (best >= 0) WiFi.begin(known[best].ssid, known[best].pass), con.printf("wifi: joining %s\n", known[best].ssid);
+    joining = best >= 0;
+    if (joining) WiFi.begin(known[best].ssid, known[best].pass), con.printf("wifi: joining %s\n", known[best].ssid);
     WiFi.scanDelete();
-    scan_at = millis() + NET_RESCAN_MS;
-  } else if (scanned != WIFI_SCAN_RUNNING && (int32_t)(millis() - scan_at) >= 0) {
+    tried_at = millis();
+  } else if (scanned != WIFI_SCAN_RUNNING && millis() - tried_at >= (ui.setup && !joining ? SETUP_RESCAN_MS : NET_RESCAN_MS)) {
     WiFi.disconnect();  // stops the retries on the old network, the scan needs the radio
     WiFi.scanNetworks(true);
-    scan_at = millis() + NET_RESCAN_MS;  // and again then if it failed to start
+    tried_at = millis();  // and again after the wait if it failed to start
   }
 }
 
@@ -322,7 +325,8 @@ static void setup_poll() {
   if (shown) return;
   const bool joined = !net_own && net_up && WiFi.status() == WL_CONNECTED;
   if (!joined && !net_own) {
-    if (net_config.n && millis() - since < SETUP_JOIN_MS) return;
+    const uint32_t waited = millis() - since;
+    if (net_config.n && waited < SETUP_JOIN_MS) return setup_wait(ui.screen, SETUP_JOIN_MS - waited);
     if (!setup_own_network()) return badge_setup_close(ui);
   }
   if (!portal.serves(net_own ? WiFi.softAPIP() : WiFi.localIP())) return;  // page_poll() starts it
