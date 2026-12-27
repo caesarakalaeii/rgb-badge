@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <ctime>
 #include "core/badge.h"
+#include "core/live_picture.h"
 #include "effects/fluid.h"
 #include "hardware/led.h"
 #include "effects/mascot.h"
@@ -429,6 +430,42 @@ int main() {
     go(BADGE_LINE_SETUP);
     page(BADGE_MIDDLE, 1);
     assert(!b.setup && b.menu);
+    // Upside down it shows the link's QR code, once there is one and it is switched on. The app waits.
+    go(BADGE_LINE_SHOW + 1 + b.set.app);
+    press(BADGE_MIDDLE);
+    auto lean = [&](float down, int frames) {
+      in.acc[1] = down;
+      for (int i = 0; i < frames; i++) badge_frame(b, in, out);
+    };
+    b.link_qr = {33, {1}};
+    lean(-1, 60);
+    assert(!b.flipped);
+    b.set.flip = 1;
+    lean(-1, 20);
+    assert(!b.flipped);
+    lean(-1, 20);
+    assert(b.flipped && b.live);
+    int paper = 0;
+    for (int y = 0; y < LED_H; y++)
+      for (int x = 0; x < LED_W; x++) paper += led_pixel(out, x, y)[0] == led_pixel(out, x, y)[1] && led_pixel(out, x, y)[0] > 0;
+    assert(paper == LED_W * LED_W - 1 && !led_pixel(out, LED_W - 1 - 3, LED_H - 1 - (12 + 3))[0]);
+    static uint8_t packed[LIVE_PICTURE];
+    live_pack(out, packed);
+    assert(packed[0] == 0 && packed[12 * LED_W * 3 / 2] == (led_pixel(out, 0, 12)[1] << 4 | led_pixel(out, 0, 12)[0]));
+    lean(0, 60);
+    assert(b.flipped);
+    menu();
+    assert(b.menu && lit(0, 8) > 0);
+    go(BADGE_LINE_SHOW + 1 + b.set.app);
+    press(BADGE_MIDDLE);
+    lean(1, 40);
+    assert(!b.flipped && b.live);
+    b.link_qr.n = 0;
+    lean(-1, 60);
+    assert(!b.flipped);
+    lean(1, 1);
+    b.set.flip = 0;
+    menu();
     // SETUP stops the app and shows its screen until a button; the last line, so the cursor wraps.
     go(BADGE_LINE_SETUP);
     press(BADGE_MIDDLE);

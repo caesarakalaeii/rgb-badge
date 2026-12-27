@@ -7,12 +7,11 @@
 #include <WebServer.h>
 #include <WiFi.h>
 #include <lwip/sockets.h>
-#include <qrcode.h>
 #include <web_assets.h>
 #include <utility>
 #include <vector>
 #include "core/config.h"
-#include "core/page_buttons.h"
+#include "hardware/page_link.h"
 
 struct PortalSettings {
   BadgeSettings set;
@@ -67,9 +66,9 @@ class SetupPortal {
   Changes changes;
   bool setup = false;
   uint32_t used_at = 0;
-  PageButtons page_buttons;
   PortalServer *serving = nullptr;
 
+  PageLink link;
   PortalSettings seen;  // the server task's own copy
   char secret[9] = "";  // the password of the badge's own network; only loop() uses it
   bool own_network = false;
@@ -100,6 +99,7 @@ class SetupPortal {
   void send_settings(WebServer &web, bool setup_open) {
     const std::string json = config_json(seen.set, seen.net, built_in, setup_open);
     web.sendHeader("Cache-Control", "no-store");
+    web.sendHeader("X-Link", link.secret());
     web.send(200, "application/json", json.c_str());
   }
 
@@ -124,17 +124,6 @@ class SetupPortal {
     xSemaphoreGive(lock);
   }
 
-  // `held`: the buttons held from now on, 0 to 7. Without it: no change.
-  void press(WebServer &web) {
-    const String held = web.arg("held");
-    if (web.hasArg("held") && (held.length() != 1 || held[0] < '0' || held[0] > '7')) return web.send(400, "text/plain", "Not a button");
-    xSemaphoreTake(lock, portMAX_DELAY);
-    if (held.length()) page_buttons.change(held[0] - '0', millis());
-    else page_buttons.still(millis());
-    xSemaphoreGive(lock);
-    web.send(204);
-  }
-
   void run() {
     PortalServer web(80);
     DNSServer dns;
@@ -153,15 +142,13 @@ class SetupPortal {
     web.on("/settings", HTTP_POST, [&web, this] {
       if (from_page(web)) save(web);
     });
-    web.on("/buttons", HTTP_POST, [&web, this] {
-      if (from_page(web)) press(web);
-    });
     web.onNotFound([&web, this] {
       if (!own_network) return web.send(404, "text/plain", "Not found");
       web.sendHeader("Location", url());  // a phone asking whether there is internet: it opens the page then
       web.send(302, "text/plain", "");
     });
     if (own_network) dns.start(53, "*", address);
+    link.start();
     web.begin();
     set_serving(&web);
     while (!stopping) {
@@ -170,6 +157,7 @@ class SetupPortal {
     }
     set_serving(nullptr);
     web.stop();
+    link.stop();
     dns.stop();
   }
 
@@ -218,13 +206,8 @@ class SetupPortal {
     xSemaphoreGive(lock);
     return over;
   }
-  // The BADGE_* buttons held on the page. Once a frame.
-  uint8_t buttons() {
-    xSemaphoreTake(lock, portMAX_DELAY);
-    const uint8_t held = page_buttons.frame(millis());
-    xSemaphoreGive(lock);
-    return held;
-  }
+  uint8_t buttons() { return link.buttons(); }
+  void show(BadgeGrb grb) { link.show(grb); }
   const char *password() const { return secret; }
   String url() const { return "http://" + address.toString() + "/"; }
 
@@ -241,21 +224,3 @@ class SetupPortal {
     return changed;
   }
 };
-
-// The text as a QR code on the setup screen; none if it does not fit.
-inline void setup_qr(SetupScreen &screen, const char *text) {
-  static SetupScreen *to;
-  to = &screen, screen.qr_n = 0;
-  esp_qrcode_config_t how = {};
-  how.max_qrcode_version = 3, how.qrcode_ecc_level = ESP_QRCODE_ECC_LOW;
-  how.display_func = [](esp_qrcode_handle_t code) {
-    int n = esp_qrcode_get_size(code);
-    if (n > SETUP_QR_MAX) return;
-    for (int y = 0; y < n; y++) {
-      to->qr[y] = 0;
-      for (int x = 0; x < n; x++) to->qr[y] |= (uint32_t)esp_qrcode_get_module(code, x, y) << x;
-    }
-    to->qr_n = (uint8_t)n;
-  };
-  esp_qrcode_generate(&how, text);
-}

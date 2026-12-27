@@ -34,8 +34,10 @@ struct BadgeSettings {
   char name[BADGE_NAME_MAX + 1];
   uint8_t meet;
   BadgeLook look;
+  uint8_t flip;  // upside down, the badge shows `link` as a QR code
+  char link[QR_TEXT_MAX + 1];
 };
-constexpr BadgeSettings BADGE_DEFAULTS = {0, BADGE_TUNED, 1, 0, {}, 0, "UWU", 0, BADGE_DEFAULT_LOOK};
+constexpr BadgeSettings BADGE_DEFAULTS = {0, BADGE_TUNED, 1, 0, {}, 0, "UWU", 0, BADGE_DEFAULT_LOOK, 0, ""};
 
 // The menu's lines: a heading for each group with its apps (by index), then
 // the settings under their own heading.
@@ -64,8 +66,11 @@ struct Badge {
   bool setup;       // SETUP is open: no app runs, the matrix shows `screen`
   SetupScreen screen;
   uint8_t setup_down;  // the buttons pressed in SETUP since all were up
-  bool setup_locked;     // SETUP takes no button until all are up
+  bool setup_locked;   // SETUP takes no button until all are up
   bool setup_reset;    // top and bottom were pressed together: the platform forgets the networks and clears this
+  QrCode link_qr;      // set.link, from the platform
+  bool flipped;        // upside down: the matrix shows link_qr, and the app waits
+  float turning;       // seconds the badge has been the other way round
 };
 
 inline float badge_menu_hold(const Badge &b) { return BADGE_APPS[b.set.app].holds_middle ? BADGE_MENU_HOLD_LONG_S : BADGE_MENU_HOLD_S; }
@@ -132,7 +137,8 @@ inline bool badge_begin(Badge &b, uint32_t seed) {
   if (!badge_clean_name(b.set.name, b.set.name, sizeof b.set.name)) strcpy(b.set.name, BADGE_DEFAULT_NAME);
   meet_begin(b.meet);
   look_check(b.set.look);
-  b.setup = false;
+  b.set.flip = b.set.flip != 0;
+  b.setup = b.flipped = false;
   b.held = 0xFF, b.swallow = BADGE_MIDDLE;  // a button held at the start is no press, nor its release
   b.hold = b.idle = 0, b.edit = false, b.seed = seed;
   bool ok = badge_start(b);
@@ -239,6 +245,18 @@ inline void badge_menu_draw(const Badge &b, BadgeGrb grb) {
   }
 }
 
+// Upside down or not. It takes a clear turn, held for a moment: while somebody scans the code the badge may lean.
+constexpr float BADGE_FLIP_G = -0.7f, BADGE_FLIP_BACK_G = 0.3f, BADGE_FLIP_S = 0.5f;
+inline void badge_flip(Badge &b, float down, float dt) {
+  if (!b.set.flip || !b.link_qr.n || b.setup || BADGE_APPS[b.set.app].link) {  // the link apps' radio must not wait
+    b.flipped = false, b.turning = 0;
+    return;
+  }
+  const bool other = b.flipped ? down > BADGE_FLIP_BACK_G : down < BADGE_FLIP_G;
+  b.turning = other ? b.turning + dt : 0;
+  if (b.turning >= BADGE_FLIP_S) b.flipped = !b.flipped, b.turning = 0;
+}
+
 // One frame: the buttons, then the menu or the app, drawn into grb.
 inline void badge_frame(Badge &b, const BadgeInput &in, BadgeGrb grb) {
   float dt = in.dt < 0.005f ? 0.005f : in.dt < 0.05f ? in.dt : 0.05f;  // also a NaN
@@ -273,10 +291,14 @@ inline void badge_frame(Badge &b, const BadgeInput &in, BadgeGrb grb) {
     b.hold = buttons & BADGE_MIDDLE ? b.hold + dt : 0;
     if (b.hold >= badge_menu_hold(b)) b.menu = true, b.edit = false, b.sel = badge_line_of(b, (int8_t)b.set.app), b.idle = b.hold = 0;
   }
+  badge_flip(b, in.acc[1], dt);
   if (b.setup) {
     setup_draw(b.screen, badge_scale(b), grb);
   } else if (b.menu || !b.live) {
     badge_menu_draw(b, grb);
+  } else if (b.flipped) {
+    memset(grb, 0, sizeof(BadgeGrb));
+    qr_draw(b.link_qr, (LED_H - qr_side(b.link_qr)) / 2, badge_scale(b), grb, true);
   } else {
     BadgeFrame f = {dt, {in.acc[0], in.acc[1], in.acc[2]}, {in.gyro[0], in.gyro[1], in.gyro[2]},
                     b.set.sound ? in.sound : nullptr, b.set.sound ? in.sound_n : 0, (uint8_t)(buttons & ~b.swallow),

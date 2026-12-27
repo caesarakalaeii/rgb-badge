@@ -54,6 +54,13 @@ int main() {
   assert(!memcmp(&back, &set, sizeof set));
   assert(fresh.getUShort("best.JUMP", 0) == 300);
 
+  was = set, set.flip = 1, strcpy(set.link, "https://example.org/");
+  assert(settings_save(fresh, set, was) && fresh.writes == 11);
+  back = settings_load(fresh);
+  assert(back.flip && !strcmp(back.link, set.link));
+  was = set, set.link[0] = 0;
+  assert(settings_save(fresh, set, was) && !*settings_load(fresh).link);
+
   fresh.putString("app", "GONE"), fresh.putUShort("best.GONE", 9);
   assert(settings_load(fresh).app == BADGE_DEFAULTS.app && fresh.getUShort("best.GONE", 0) == 9);
 
