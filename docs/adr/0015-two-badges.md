@@ -43,7 +43,7 @@ What other badges do with being near each other:
   Nothing is acknowledged or repeated; a lost packet costs 100 ms.
 - **Zones and dB, no metres.** TOUCH, CLOSE, ROOM and FAR come from the
   smoothed signal. A body in between makes a badge seem further away.
-- **Names.** The packet carries the owner's name from the settings. If both
+- **Names.** The packet carries the owner's whole name from the settings. If both
   badges have the same one, the other is shown by an animal, always the same
   for the same badge.
 - **DUEL commits before it reveals.** Each badge sends a hash of its choice
@@ -64,7 +64,7 @@ What other badges do with being near each other:
 - One other badge at a time: the nearest, or the one a game is running with.
 - The radio uses the badge's hardware address, unlike MEET, so a badge can be
   recognised again while one of these apps runs.
-- A badge with the first version of the packets (`LINK_VERSION` 1, with the
-  distance in them) and one with this version do not see each other.
+- Badges with different versions of the packets (`LINK_VERSION`) do not see
+  each other.
 - CLOSE has been tried with two badges and fits. The limits of the other zones
   are guesses, and TAG depends on TOUCH.

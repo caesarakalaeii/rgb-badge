@@ -16,7 +16,7 @@
 #include "core/meet.h"
 
 enum : uint8_t { LINK_NONE, LINK_RADAR, LINK_DUEL, LINK_SYNC, LINK_TAG };  // BadgeApp::link, the app a packet belongs to
-constexpr uint8_t LINK_VERSION = 2;  // another version's packets are ignored
+constexpr uint8_t LINK_VERSION = 3;  // another version's packets are ignored
 constexpr int LINK_DATA = 24;
 constexpr uint32_t LINK_SEND_MS = 100;
 constexpr uint32_t LINK_GONE_MS = 3000;      // silent this long: the other badge is gone
@@ -33,7 +33,7 @@ struct LinkPacket {
   char name[BADGE_NAME_MAX + 1];  // its owner's
   uint8_t data[LINK_DATA];     // the app's
 };
-static_assert(sizeof(LinkPacket) == 60, "both badges must agree on the packet");
+static_assert(sizeof(LinkPacket) == 116, "both badges must agree on the packet");
 
 // How near, by the signal. Tuned by trying (RADAR shows it); a body in between makes a badge seem further away.
 enum : uint8_t { LZ_TOUCH, LZ_CLOSE, LZ_ROOM, LZ_FAR };

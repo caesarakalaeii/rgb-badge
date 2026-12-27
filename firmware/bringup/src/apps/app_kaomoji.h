@@ -461,11 +461,7 @@ inline void kaomoji_app_frame(void *state, BadgeFrame &f, BadgeGrb grb) {
   kao_colours(a, *f.look, theme);
   kao_show(a, theme, f.light, grb);
   kao_name(f.name, m.time, theme[1], f.light, grb);
-  if (f.meet && f.meet->event == MEET_HIGH_FIVE) {
-    uint8_t c[3];
-    badge_colour(f.light, theme[1], c);
-    badge_text(grb, (LED_W - badge_text_width(f.meet->event_name)) / 2, LED_H - 6, f.meet->event_name, c);
-  }
+  if (f.meet && f.meet->event == MEET_HIGH_FIVE) badge_centre(grb, LED_H - 6, f.meet->event_name, theme[1], f.light, f.meet->event_t);
 }
 
 constexpr BadgeApp APP_KAOMOJI = {"KAOMOJI", BADGE_SHOW, sizeof(KaoApp), true, kaomoji_app_start, kaomoji_app_frame};

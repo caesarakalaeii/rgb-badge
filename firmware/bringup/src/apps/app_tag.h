@@ -66,7 +66,7 @@ inline void tag_draw(TagApp &a, BadgeFrame &f, BadgeGrb grb) {
     a.counted = false;
     kao_pose(a.kao, here ? KF_SMILE : KF_CALM, 30, 0.8f, f, grb);
     badge_centre(grb, 1, "TAG", AMBER, f.light);
-    badge_centre(grb, 50, here ? link_name(l) : "SEARCH", here ? AMBER : RADAR_GREY, f.light);
+    badge_centre(grb, 50, here ? link_name(l) : "SEARCH", here ? AMBER : RADAR_GREY, f.light, a.clock);
     if (here && fmodf(a.clock, 1) < 0.65f) badge_centre(grb, 58, "BUMP ME", GREEN, f.light);
     else if (!here) snprintf(s, sizeof s, "WINS %u", *f.best), badge_centre(grb, 58, s, RADAR_GREY, f.light);
   } else if (a.me.phase == TG_RUN) {

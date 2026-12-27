@@ -15,12 +15,6 @@ struct RadarApp {
   bool numbers, was;  // the page; the other badge was here at the last frame
 };
 
-inline void badge_centre(BadgeGrb grb, int y, const char *s, const uint8_t rgb[3], float light) {
-  uint8_t c[3];
-  badge_colour(light, rgb, c);
-  badge_text(grb, (LED_W - badge_text_width(s)) / 2, y, s, c);
-}
-
 // What every app with a link shows without one: in the simulator, or if the radio did not start.
 inline bool link_missing(const BadgeFrame &f, BadgeGrb grb) {
   if (f.link) return false;
@@ -45,14 +39,14 @@ inline void radar_picture(const RadarApp &a, const Link &l, float light, BadgeGr
     for (int r = 1; r < RADAR_R; r++) badge_add(grb, (int)(RADAR_X + r * c), (int)(RADAR_Y + r * n), green, light * 0.35f * (1 - k / 14.0f));
   }
   if (!link_here(l)) {
-    badge_centre(grb, 1, l.out.name, RADAR_GREY, light);
+    badge_centre(grb, 1, l.out.name, RADAR_GREY, light, a.t);
     if (fmodf(a.t, 1) < 0.6f) badge_centre(grb, 54, "SEARCH", RADAR_GREY, light);
     return;
   }
   // The radio knows how near, not where: the other badge is a ring.
   const uint8_t *c = RADAR_COLOUR[l.zone];
   radar_ring(grb, a.show, 1.4f + 0.4f * sinf(a.t * 6), c, light);
-  badge_centre(grb, 1, link_name(l), c, light);
+  badge_centre(grb, 1, link_name(l), c, light, a.t);
   badge_centre(grb, 50, LINK_ZONES[l.zone], c, light);
   int trend = link_trend(l);
   snprintf(s, sizeof s, "%dDB%s", (int)l.rssi, trend > 0 ? " +" : trend < 0 ? " -" : "");
@@ -67,13 +61,13 @@ inline void radar_row(BadgeGrb grb, int row, const char *name, const char *value
   badge_text(grb, LED_W - badge_text_width(value), 1 + 7 * row, value, c);
 }
 
-inline void radar_numbers(const Link &l, float light, BadgeGrb grb) {
+inline void radar_numbers(const RadarApp &a, const Link &l, float light, BadgeGrb grb) {
   static const char *const APPS[] = {"-", "RADAR", "DUEL", "SYNC", "TAG"};
   const LinkPacket &p = l.in;
   const uint8_t *c = RADAR_COLOUR[l.zone];
   char s[16];
   if (!link_here(l)) return badge_centre(grb, 30, "NOBODY", RADAR_GREY, light);
-  badge_centre(grb, 1, link_name(l), c, light);
+  badge_centre(grb, 1, link_name(l), c, light, a.t);
   radar_row(grb, 1, "ZONE", LINK_ZONES[l.zone], c, light);
   snprintf(s, sizeof s, "%d", (int)l.rssi), radar_row(grb, 2, "HEAR", s, c, light);  // this badge hears the other, dBm
   snprintf(s, sizeof s, "%d", p.to == l.id ? p.heard : 0), radar_row(grb, 3, "HEARD", s, c, light);  // and is heard
@@ -100,9 +94,9 @@ inline void radar_app_frame(void *state, BadgeFrame &f, BadgeGrb grb) {
   if (a.hello > 0) {
     for (int k = 0; k < 3; k++) radar_ring(grb, 20 + fmodf(a.t * 12 + 8 * k, 24), 2, RADAR_COLOUR[k], 0.5f * f.light);  // outside the words
     badge_centre(grb, 20, "HELLO", RADAR_COLOUR[0], f.light);
-    badge_centre(grb, 31, link_name(l), RADAR_COLOUR[1], f.light);
+    badge_centre(grb, 31, link_name(l), RADAR_COLOUR[1], f.light, RADAR_HELLO_S - a.hello);
   } else if (a.numbers) {
-    radar_numbers(l, f.light, grb);
+    radar_numbers(a, l, f.light, grb);
   } else {
     radar_picture(a, l, f.light, grb);
   }

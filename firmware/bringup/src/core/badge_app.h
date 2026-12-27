@@ -122,6 +122,26 @@ inline int badge_text(BadgeGrb grb, int x, int y, const char *s, const uint8_t r
   return x;
 }
 
+// A colour of LED levels at the LIGHT factor: never dark if it is meant to show.
+inline void badge_colour(float light, const uint8_t rgb[3], uint8_t out[3]) {
+  for (int c = 0; c < 3; c++) {
+    int v = (int)(rgb[c] * light + 0.5f);
+    out[c] = !rgb[c] ? 0 : v < 1 ? 1 : v > LED_MAX_LEVEL ? LED_MAX_LEVEL : v;
+  }
+}
+
+// Text across the middle. What does not fit runs through again and again: `t` is how long it has, in seconds.
+constexpr float BADGE_RUN_SPEED = 18;  // LEDs a second
+constexpr int BADGE_RUN_GAP = 12;      // LEDs before it comes round again
+inline void badge_centre(BadgeGrb grb, int y, const char *s, const uint8_t rgb[3], float light, float t = 0) {
+  uint8_t c[3];
+  badge_colour(light, rgb, c);
+  const int w = badge_text_width(s);
+  if (w <= LED_W) return (void)badge_text(grb, (LED_W - w) / 2, y, s, c);
+  const int x = -(int)fmodf(t * BADGE_RUN_SPEED, w + BADGE_RUN_GAP);
+  badge_text(grb, x, y, s, c), badge_text(grb, x + w + BADGE_RUN_GAP, y, s, c);
+}
+
 // A random number from 0 to 1, stepping `state` on: a linear congruential
 // generator, so any state works, 0 too.
 inline float badge_random(uint32_t &state) {
@@ -130,14 +150,6 @@ inline float badge_random(uint32_t &state) {
 }
 
 inline float badge_clamp(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
-
-// A colour of LED levels at the LIGHT factor: never dark if it is meant to show.
-inline void badge_colour(float light, const uint8_t rgb[3], uint8_t out[3]) {
-  for (int c = 0; c < 3; c++) {
-    int v = (int)(rgb[c] * light + 0.5f);
-    out[c] = !rgb[c] ? 0 : v < 1 ? 1 : v > LED_MAX_LEVEL ? LED_MAX_LEVEL : v;
-  }
-}
 
 // For apps drawn with the badge turned a quarter to the left, its top edge
 // to the left (as Doom and Bad Apple were on the first matrix): (x, y) on a

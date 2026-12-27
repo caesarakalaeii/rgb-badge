@@ -19,7 +19,8 @@ drawn into the source.
   before it counts, so faces do not flicker in a crowd.
 - **High five:** both badges feel a knock within 1.5 s while close.
 - **MEET is off by default.** The number and the Bluetooth address are new each time it is switched on.
-- **The name is a setting**, `UWU` until it is changed.
+- **The name is a setting**, `UWU` until it is changed, of up to 64 characters. One that does not fit on the matrix
+  runs through. A beacon has room for the first 16.
 
 ## Consequences
 

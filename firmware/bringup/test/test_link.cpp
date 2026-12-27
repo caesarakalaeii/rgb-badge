@@ -107,6 +107,14 @@ int main() {
   B.on = false, run(4);
   assert(!link_here(A.l));
 
+  // Names of any length get across whole; one that is the same as one's own is shown by the animal.
+  both("RADAR");
+  assert(badge_clean_name(A.b.set.name, "Caesar, first of his name and of two badges", 43));
+  run(2);
+  assert(!strcmp(link_name(B.l), A.b.set.name) && strlen(link_name(B.l)) > 40);
+  strcpy(B.b.set.name, A.b.set.name), run(2);
+  assert(!strcmp(link_name(B.l), link_nick(A.l.id)));
+
   // SYNC: a change on either badge spreads to the other, and the last one stays.
   both("SYNC");
   run(2);

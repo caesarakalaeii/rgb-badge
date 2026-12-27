@@ -91,7 +91,7 @@ class BeaconRadio {
   void poll(Meet &m, const char *name) {
     Heard h;
     while (xQueueReceive(heard, &h, 0)) meet_hear(m, h.beacon, h.dbm);
-    if (sent.bumps == m.bumps && !strcmp(sent.name, name)) return;
+    if (sent.bumps == m.bumps && !strncmp(sent.name, name, MEET_NAME_MAX)) return;
     sent.bumps = m.bumps;
     strlcpy(sent.name, name, sizeof sent.name);
     advertise();
