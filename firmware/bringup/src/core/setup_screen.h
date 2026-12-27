@@ -2,6 +2,7 @@
 // platform fills it in (src/hardware/setup_portal.h).
 #pragma once
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 #include "hardware/led.h"
 
@@ -14,6 +15,17 @@ struct SetupScreen {
   uint32_t qr[SETUP_QR_MAX];       // a row each, bit x: the module is dark
   char lines[SETUP_LINES][SETUP_LINE_MAX + 1];
 };
+
+inline void setup_begin(SetupScreen &s) {
+  s = {};
+  strcpy(s.lines[0], "SETUP"), strcpy(s.lines[1], "WAIT");
+}
+
+// While the badge looks for a network: the seconds left; 0 if it is over, but one is being joined.
+inline void setup_wait(SetupScreen &s, uint32_t left_ms) {
+  if (left_ms) snprintf(s.lines[1], sizeof s.lines[1], "WAIT %u", (unsigned)((left_ms + 999) / 1000 % 100));
+  else strcpy(s.lines[1], "JOINING");
+}
 
 inline void setup_draw(const SetupScreen &s, float light, BadgeGrb grb) {
   uint8_t paper[3], ink[3];

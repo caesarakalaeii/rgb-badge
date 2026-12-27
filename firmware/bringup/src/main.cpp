@@ -154,6 +154,8 @@ static void net_name(char name[SETUP_LINE_MAX + 1]) {
 
 static bool net_on, net_up, net_own;  // the radio is on; joined, with the services running; it is the badge's own network
 
+static const int OTA_STALL_MS = 10000;  // how long an upload may pause; the PC gives up after as long
+
 static void net_services_start() {
 #ifndef BADGE
   server.begin();
@@ -165,9 +167,12 @@ static void net_services_start() {
   if (net_config.ota[0]) {
     ArduinoOTA.setMdnsEnabled(false);  // it would start the one above again
     ArduinoOTA.setPassword(net_config.ota);
+    ArduinoOTA.setTimeout(OTA_STALL_MS);
     ArduinoOTA.onStart([] {
       rail_off("OTA update");  // nothing watches the rail during the upload
       disableLoopWDT();  // the upload holds loop() for some 40 s
+      beacons.stop();    // Bluetooth takes radio time and makes Wi-Fi sleep between packets, and each kB waits for an answer
+      WiFi.setSleep(false);
     });
     ArduinoOTA.onError([](ota_error_t) { enableLoopWDT(); });  // on success the board restarts
     ArduinoOTA.begin();
@@ -192,27 +197,31 @@ static void net_stop() {
   con.println("wifi: off");
 }
 
+static bool net_joining;  // a known network was found, and joining it needs its time
+
 // Joins the strongest known network in range, found by a scan in the background (WiFiMulti's would
 // hold the frames for seconds). A link lost for NET_RESCAN_MS scans again, as does a join that does
 // not come up.
 static void net_join(bool fresh) {
   static const uint32_t NET_RESCAN_MS = 15000;
-  static uint32_t scan_at;
-  if (fresh) scan_at = millis();
+  static const uint32_t SETUP_RESCAN_MS = 3000;  // somebody is waiting, and one scan easily misses a network in a crowd
+  static uint32_t tried_at;
+  if (fresh) tried_at = millis() - NET_RESCAN_MS, net_joining = false;
   int16_t scanned = WiFi.scanComplete();
   if (WiFi.status() == WL_CONNECTED) {
-    scan_at = millis() + NET_RESCAN_MS;
+    tried_at = millis(), net_joining = true;
   } else if (scanned >= 0) {
     WifiNetwork known[NET_MAX];
     for (int i = 0; i < net_config.n; i++) known[i] = {net_config.nets[i].ssid, net_config.nets[i].pass};
     int best = wifi_pick(known, net_config.n, scanned, [](int i) { return WiFi.SSID(i); }, [](int i) { return WiFi.RSSI(i); });
-    if (best >= 0) WiFi.begin(known[best].ssid, known[best].pass), con.printf("wifi: joining %s\n", known[best].ssid);
+    net_joining = best >= 0;
+    if (net_joining) WiFi.begin(known[best].ssid, known[best].pass), con.printf("wifi: joining %s\n", known[best].ssid);
     WiFi.scanDelete();
-    scan_at = millis() + NET_RESCAN_MS;
-  } else if (scanned != WIFI_SCAN_RUNNING && (int32_t)(millis() - scan_at) >= 0) {
+    tried_at = millis();
+  } else if (scanned != WIFI_SCAN_RUNNING && millis() - tried_at >= (ui.setup && !net_joining ? SETUP_RESCAN_MS : NET_RESCAN_MS)) {
     WiFi.disconnect();  // stops the retries on the old network, the scan needs the radio
     WiFi.scanNetworks(true);
-    scan_at = millis() + NET_RESCAN_MS;  // and again then if it failed to start
+    tried_at = millis();  // and again after the wait if it failed to start
   }
 }
 
@@ -314,11 +323,11 @@ static void page_poll() {
 }
 
 // SETUP: shows how to reach the page, which may then change networks and passwords too. Without a
-// known network for SETUP_JOIN_MS the badge opens its own. What it shows follows the network: the
-// address once joined, also after the page has given it a network. Top and bottom pressed together
-// forget the networks, and it starts again with the badge's own.
+// known network for SETUP_JOIN_MS the badge opens its own; one it is just joining gets SETUP_FINISH_MS
+// more. What it shows follows the network: the address once joined, also after the page has given it a
+// network. Top and bottom pressed together forget the networks, and it starts again with the badge's own.
 static void setup_poll() {
-  static const uint32_t SETUP_JOIN_MS = 20000;
+  static const uint32_t SETUP_JOIN_MS = 20000, SETUP_FINISH_MS = 10000;
   static bool open, shown, shown_join;
   static uint32_t since;
   static IPAddress shown_at;
@@ -334,14 +343,19 @@ static void setup_poll() {
     if (open && net_on) net_stop();
     if (!open || ui.setup_reset) portal.open_setup();
     open = true, shown = ui.setup_reset = setup_again = false, since = millis();
-    ui.screen = {};
-    strcpy(ui.screen.lines[0], "SETUP"), strcpy(ui.screen.lines[1], "WAIT");
+    setup_begin(ui.screen);
   }
   if (portal.setup_over()) return badge_setup_close(ui);
   if (!net_own) {
-    if (net_up && WiFi.status() == WL_CONNECTED) since = millis();
-    else if (net_config.n && millis() - since < SETUP_JOIN_MS) return;
-    else if (!setup_own_network()) return badge_setup_close(ui);
+    const uint32_t waited = millis() - since;
+    if (net_up && WiFi.status() == WL_CONNECTED) {
+      since = millis();
+    } else if (net_config.n && waited < SETUP_JOIN_MS + (net_joining ? SETUP_FINISH_MS : 0)) {
+      if (shown) shown = false, setup_begin(ui.screen);  // the network has gone
+      return setup_wait(ui.screen, waited < SETUP_JOIN_MS ? SETUP_JOIN_MS - waited : 0);
+    } else if (!setup_own_network()) {
+      return badge_setup_close(ui);
+    }
   }
   const IPAddress at = net_own ? WiFi.softAPIP() : WiFi.localIP();
   if (!portal.serves(at)) return;  // page_poll() starts it

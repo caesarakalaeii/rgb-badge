@@ -415,6 +415,11 @@ int main() {
     go(BADGE_LINE_SETUP);
     press(BADGE_MIDDLE);
     assert(b.setup && !b.live && !b.menu && badge_blocks == 0);
+    assert(!strcmp(b.screen.lines[0], "SETUP") && !strcmp(b.screen.lines[1], "WAIT"));
+    for (auto [ms, text] : {std::pair<uint32_t, const char *>{20000, "WAIT 20"}, {19001, "WAIT 20"}, {19000, "WAIT 19"}, {1, "WAIT 1"}, {0, "JOINING"}}) {
+      setup_wait(b.screen, ms);
+      assert(!strcmp(b.screen.lines[1], text));
+    }
     press(BADGE_TOP);
     assert(!b.setup && b.live && !b.menu && badge_blocks == 1);
     // Top and bottom together, the one a little after the other, ask for a new network instead; SETUP stays open.

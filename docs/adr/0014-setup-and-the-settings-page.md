@@ -26,8 +26,10 @@ be able to change them from a phone, whatever its browser.
   as do 10 minutes without a save.
 - **Other web sites cannot reach the settings:** requests need a header of the page's own, and an address or a
   `.local` name as the host.
-- **Which network:** one the badge knows, such as the owner's hotspot. If none comes up within 20 s, the
-  badge opens its own, `BADGE-` and four digits of its hardware address.
+- **Which network:** one the badge knows, such as the owner's hotspot. It looks again
+  every 3 s, and the matrix counts down. If none comes up within 20 s, the
+  badge opens its own, `BADGE-` and four digits of its hardware address. One it has found by then gets 10 s more
+  to let it in.
 - **The matrix shows** a QR code (the page's address, or the login to the badge's own network), and the same as text.
   It follows the network: on the badge's own, the code changes from the login to the address once a phone has joined.
 - **A network saved over the badge's own** is joined at once, and the matrix shows the address there. If it does not
