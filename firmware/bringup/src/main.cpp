@@ -1410,6 +1410,7 @@ static void meet_poll() {
     return;
   }
   if (!beacons.running()) {
+    if (net_own) return;  // SETUP has just closed: its network goes first, or there is hardly any memory
     WiFi.setSleep(true);  // the ESP-IDF aborts if Bluetooth starts beside a Wi-Fi that never sleeps
     const unsigned before = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
     const bool restart = ui.live;
