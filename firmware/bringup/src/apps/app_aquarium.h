@@ -22,6 +22,7 @@ constexpr float AQUA_COME_S = 5, AQUA_LAY_S = 13, AQUA_LEAVE_S = 15, AQUA_HOME_S
 constexpr float AQUA_REST_S = 120;                          // until the next visit
 constexpr int AQUA_COLS = 78;                               // the surface, one height per LED along the horizon
 constexpr float AQUA_WAVE = 30, AQUA_THICK = 12;            // how fast waves run, LEDs a second; how soon short ones fade
+constexpr float AQUA_SWELL = 3.2f;                          // LEDs from the still surface to a crest, stirred up
 constexpr float AQUA_FRIGHT_G = 0.6f;                       // a jolt that frightens the fish
 
 enum : uint8_t { AQ_NONE, AQ_EGG, AQ_FISH, AQ_DEAD };
@@ -51,6 +52,7 @@ struct AquaApp {
   float t, second, idle;
   float wave[AQUA_COLS], speed[AQUA_COLS];  // the surface above its rest
   float push;             // what drives it, smoothed: a hand's tremor makes no waves
+  float stir;             // 0 to 1: how much it was moved lately, which is how high the swell goes
   AquaFish fish[AQUA_MAX], guest[AQUA_MAX];
   AquaBit flake[AQUA_FLAKES], bubble[AQUA_BUBBLES];
   float visit, rest;  // seconds since the visit began, 0 without one; until the next may begin
@@ -190,6 +192,12 @@ inline void aqua_waves(AquaApp &a, float slope, float dt) {
   for (int i = hi + 1; i < AQUA_COLS; i++) a.wave[i] = a.wave[hi], a.speed[i] = 0;
 }
 
+// The surface above its rest at a column: the waves from the walls, and a swell that rolls while the water is
+// stirred. Its shape does not depend on how the badge is moved, only its height does, slowly: it cannot jitter.
+inline float aqua_surface(const AquaApp &a, int col) {
+  return a.wave[col] + AQUA_SWELL * a.stir * (0.62f * sinf(col * 0.23f - a.t * 2.1f) + 0.38f * sinf(col * 0.36f + a.t * 1.5f + 1));
+}
+
 inline void aqua_swim(AquaApp &a, AquaFish *school, AquaFish &f, float jolt_s, float jolt_h, float dt) {
   const float half = aqua_half(f), tall = aqua_fry(f) ? 1.5f : 2.5f;
   f.wait -= dt, f.fright = fmaxf(0, f.fright - dt);
@@ -298,7 +306,9 @@ inline void aqua_live(AquaApp &a, const BadgeFrame &f, Link *l) {
   float jolt_s, jolt_h;
   aqua_sense(a, f, jolt_s, jolt_h);
   aqua_measure(a);
-  aqua_waves(a, jolt_s - f.gyro[2] * 0.002f, dt);
+  aqua_waves(a, 1.5f * jolt_s - f.gyro[2] * 0.004f, dt);
+  const float moved = fmaxf(0, 4.5f * hypotf(jolt_s, jolt_h) + 0.014f * hypotf(hypotf(f.gyro[0], f.gyro[1]), f.gyro[2]) - 0.1f);
+  a.stir += (fminf(moved, 1) - a.stir) * dt * (moved > a.stir ? 2.0f : 0.35f);
   if (hypotf(jolt_s, jolt_h) > AQUA_FRIGHT_G)
     for (AquaFish &fish : a.fish)
       if (fish.state == AQ_FISH && fish.fright <= 0) {
@@ -389,11 +399,14 @@ inline void aqua_draw(const AquaApp &a, BadgeGrb grb, float light) {
   float ray[AQUA_COLS];  // the light that falls in, as a step up in `deep`
   for (int i = 0; i < AQUA_COLS; i++) ray[i] = 0.9f * fmaxf(0, sinf(i * 0.45f + 2 * sinf(a.t * 0.3f)) + sinf(i * 0.21f - a.t * 0.5f) - 0.6f);
   const float per_h = 4 / (a.sand - a.top);
+  float surface[AQUA_COLS + 1];
+  for (int i = 0; i < AQUA_COLS; i++) surface[i] = aqua_surface(a, i);
+  surface[AQUA_COLS] = surface[AQUA_COLS - 1];
   for (int y = 0; y < LED_H; y++)
     for (int x = 0; x < LED_W; x++) {
       const float px = x + 0.5f - LED_W * 0.5f, py = y + 0.5f - LED_H * 0.5f, s = px * a.dy - py * a.dx, h = px * a.dx + py * a.dy;
       const int col = aqua_col(s);
-      const float part = badge_clamp(s + AQUA_COLS / 2 - col, 0, 1), under = h - a.top + a.wave[col] + (a.wave[col + (col < AQUA_COLS - 1)] - a.wave[col]) * part;
+      const float part = badge_clamp(s + AQUA_COLS / 2 - col, 0, 1), under = h - a.top + surface[col] + (surface[col + 1] - surface[col]) * part;
       if (under < -1) continue;
       // Every edge is shared by the LEDs on both sides of it, so that it glides instead of jumping.
       uint8_t rgb[3] = {};
