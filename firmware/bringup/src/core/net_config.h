@@ -5,7 +5,8 @@
 #include <string>
 
 constexpr int NET_MAX = 5, NET_SSID_MAX = 32, NET_PASS_MIN = 8, NET_PASS_MAX = 63;
-constexpr char NET_LIST_KEY[] = "nets", NET_OTA_KEY[] = "ota", NET_STREAM_KEY[] = "stream";
+constexpr int NET_OWN_CHARS = 10;  // as many as a line of the matrix shows
+constexpr char NET_LIST_KEY[] = "nets", NET_OTA_KEY[] = "ota", NET_STREAM_KEY[] = "stream", NET_OWN_KEY[] = "own";
 
 struct NetEntry {
   char ssid[NET_SSID_MAX + 1], pass[NET_PASS_MAX + 1];
@@ -14,6 +15,7 @@ struct NetConfig {
   uint8_t n;
   NetEntry nets[NET_MAX];
   char ota[NET_PASS_MAX + 1], stream[NET_PASS_MAX + 1];  // empty: no updates, no stream
+  char own[NET_OWN_CHARS + 1];  // the password of the badge's own network; empty: not made yet
 };
 
 inline bool net_password_ok(const std::string &pass) { return pass.size() >= (size_t)NET_PASS_MIN && pass.size() <= (size_t)NET_PASS_MAX; }
@@ -27,10 +29,18 @@ inline void net_forget(NetConfig &c, const std::string &ssid) {
   }
 }
 
-// Forgets every network, and keeps the passwords for updates and the stream. Once saved, the empty
-// list counts: the networks of wifi_secret.h do not come back.
+// A new password for the badge's own network. 50 random bits, as a caught login can be tried out offline.
+// random() gives 32 of them; no 0, O, 1 or I, for whoever types it off the matrix.
+template <class Random> void net_make_own(NetConfig &c, Random random) {
+  for (int i = 0; i < NET_OWN_CHARS; i++) c.own[i] = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"[random() >> 27];
+  c.own[NET_OWN_CHARS] = 0;
+}
+
+// Forgets every network and the password of the badge's own, and keeps those for updates and the stream.
+// Once saved, the empty list counts: the networks of wifi_secret.h do not come back.
 inline void net_forget_all(NetConfig &c) {
   memset(c.nets, 0, sizeof c.nets);
+  memset(c.own, 0, sizeof c.own);
   c.n = 0;
 }
 
@@ -57,6 +67,8 @@ inline bool net_passwords_differ(const NetConfig &c) { return !c.stream[0] || st
 
 template <class Store> bool net_load(Store &store, NetConfig &c) {
   c = {};
+  if (store.isKey(NET_OWN_KEY)) store.getString(NET_OWN_KEY, c.own, sizeof c.own);
+  if (strlen(c.own) != NET_OWN_CHARS) c.own[0] = 0;
   if (!store.isKey(NET_LIST_KEY)) return false;
   store.getBytes(NET_LIST_KEY, c.nets, sizeof c.nets);
   for (NetEntry &e : c.nets) e.ssid[NET_SSID_MAX] = e.pass[NET_PASS_MAX] = 0;
@@ -65,6 +77,9 @@ template <class Store> bool net_load(Store &store, NetConfig &c) {
   if (store.isKey(NET_STREAM_KEY)) store.getString(NET_STREAM_KEY, c.stream, sizeof c.stream);
   return true;
 }
+
+// On its own: saving the networks too would end what wifi_secret.h still fills in.
+template <class Store> bool net_save_own(Store &store, const NetConfig &c) { return store.putString(NET_OWN_KEY, c.own) > 0; }
 
 template <class Store> bool net_save(Store &store, const NetConfig &c) {
   bool ok = store.putBytes(NET_LIST_KEY, c.nets, sizeof c.nets) > 0;

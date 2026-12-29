@@ -70,7 +70,6 @@ class SetupPortal {
 
   PageLink link;
   PortalSettings seen;  // the server task's own copy
-  char secret[9] = "";  // the password of the badge's own network; only loop() uses it
   bool own_network = false;
   volatile bool alive = false, stopping = false;
   IPAddress address;
@@ -194,11 +193,8 @@ class SetupPortal {
   }
   void stop() { stopping = true; }
 
-  // SETUP: networks and passwords may be changed. The badge's own network gets a new password.
-  void open_setup() {
-    snprintf(secret, sizeof secret, "%08lu", (unsigned long)(esp_random() % 100000000));
-    set_setup(true);
-  }
+  // SETUP: networks and passwords may be changed.
+  void open_setup() { set_setup(true); }
   void close_setup() { set_setup(false); }
   bool setup_over() {
     xSemaphoreTake(lock, portMAX_DELAY);
@@ -208,7 +204,6 @@ class SetupPortal {
   }
   uint8_t buttons() { return link.buttons(); }
   void show(BadgeGrb grb) { link.show(grb); }
-  const char *password() const { return secret; }
   String url() const { return "http://" + address.toString() + "/"; }
 
   // Call often, also after stop(): puts what the page changed into the settings, and shows the

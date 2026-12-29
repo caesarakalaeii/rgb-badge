@@ -71,6 +71,7 @@ struct BadgeFrame {
 // next one replaces it, and the core drops it when the app stops. Its address is a multiple of 4.
 const uint8_t *badge_file(const char *name, size_t &bytes);
 void badge_file_drop();
+extern "C" const char *badge_file_error();  // why it was null, for the matrix; empty if the card is fine but has no such file
 
 enum : uint8_t { BADGE_SHOW, BADGE_PLAY };  // the menu's two groups
 

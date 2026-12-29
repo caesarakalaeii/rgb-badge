@@ -4,7 +4,7 @@
 - Date: 2026-12-22
 - Changes: ADR 0008 (the `badge` build had no Wi-Fi) and ADR 0010 (the
   stream was in the bench build only)
-- Changed by: ADR 0012 (the stream has its own password, settings are stored by name), ADR 0014 (networks are set on a page)
+- Changed by: ADR 0012 (the stream has its own password, settings are stored by name), ADR 0014 (networks are set on a page), ADR 0017 (WIFI is OFF, JOIN or OWN)
 
 ## Context
 
@@ -52,7 +52,7 @@ The badge goes to 40C3, a network nobody should trust.
 - **OTA pauses the loop watchdog.** An upload holds `loop()` for some 40 s,
   and the badge build's watchdog resets after 5 s; it comes back if the
   upload fails. A good upload restarts the board.
-- **`n0` / `n1` on the USB console** switch Wi-Fi as the menu does, for the
+- **`n0`, `n1` and `n2` on the USB console** switch Wi-Fi as the menu does, for the
   bench.
 
 ## Consequences

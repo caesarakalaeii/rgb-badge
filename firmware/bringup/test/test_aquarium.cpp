@@ -97,6 +97,19 @@ int main() {
   run(15);
   for (float w : a.wave) assert(fabsf(w) < 0.5f);
   assert(first(AQ_FISH).fright == 0);
+  // Moved about, the water rolls: high waves, but no LED's height changes its speed abruptly. Left alone it lies flat again.
+  begin(), run(2);
+  float crest = 0, rough = 0, before = 0, last = 0;
+  for (int i = 0; i < 600; i++) {
+    const float t = i / 60.0f, spin = 60 * cosf(3 * t);
+    roll = 20 * sinf(3 * t), frame(0, spin, 0.2f * sinf(12 * t) + 0.03f * sinf(44 * t));
+    const float now = aqua_surface(a, AQUA_COLS / 2 + 10);
+    if (i > 120) crest = fmaxf(crest, fabsf(now)), rough = fmaxf(rough, fabsf(now - 2 * last + before));
+    before = last, last = now;
+  }
+  assert(crest > 2 && crest < 8 && rough < 0.03f);
+  roll = 0, run(20);
+  for (int i = 0; i < AQUA_COLS; i++) assert(fabsf(aqua_surface(a, i)) < 0.2f);
 
   // A young fish finds the food and grows by it; nothing is left over.
   begin();

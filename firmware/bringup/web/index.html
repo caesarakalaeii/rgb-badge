@@ -102,7 +102,7 @@ dialog .row>:first-child{flex:none}
 <label class="row"><span>Meet other badges</span><input class="switch" id="meet" type="checkbox"></label>
 <label class="row"><span>Say hello</span><input class="switch" id="hello" type="checkbox"></label>
 <label class="row"><span>High five</span><input class="switch" id="five" type="checkbox"></label></div></section>
-<section><h2>Wi-Fi</h2><div class="body"><label class="row"><span>Join networks</span><input class="switch" id="wifi" type="checkbox"></label>
+<section><h2>Wi-Fi</h2><div class="body"><label>Mode<select id="wifi"><option value="0">Off<option value="1">Join a network<option value="2">Own network, without Meet</select></label>
 <p class="locked">Open SETUP on the badge</p>
 <div class="secured"><div id="networks" style="display:grid;gap:8px"></div>
 <label>Network<input id="ssid" type="text" autocomplete="off"></label>
@@ -184,7 +184,8 @@ function ask(title,text,yes,no='Cancel'){
 }
 const tell=(title,text)=>ask(title,text,'OK','')
 const noAnswer=()=>tell('Badge','The badge does not answer. Is its Wi-Fi on?')
-const SWITCHES=['sound','meet','hello','five','wifi','flip']
+const SWITCHES=['sound','meet','hello','five','flip']
+const MOVES=['This page then only opens with SETUP.','This page then opens on the network the badge joins.','This page then opens at 192.168.4.1 on the badge\'s own network. SETUP on the badge shows the code to join it.']
 const LINK_MAX=78
 const light=()=>[...$('light').children].forEach((b,i)=>b.classList.toggle('lit',i<state.light))
 function lock(){
@@ -193,7 +194,7 @@ function lock(){
 }
 function show(){
   lock()
-  $('name').value=state.name;$('hold').value=state.hold;$('link').value=state.link
+  $('name').value=state.name;$('hold').value=state.hold;$('wifi').value=state.wifi;$('link').value=state.link
   for(const id of SWITCHES)$(id).checked=state[id]
   $('light').replaceChildren(...Array.from({length:8},(_,i)=>{const b=make('input',{type:'radio',name:'light',checked:i+1===state.light,onchange:()=>{state.light=i+1;light()}});b.setAttribute('aria-label',i+1);return b}));light()
   $('app').replaceChildren(...state.apps.map(a=>make('option',{textContent:a,selected:a===state.app})))
@@ -214,7 +215,7 @@ $('link').onchange=e=>{
   try{state.link=new URL(state.link).href}catch{}
   e.target.value=state.link
 }
-$('hold').onchange=e=>state.hold=+e.target.value
+for(const id of ['hold','wifi'])$(id).onchange=e=>state[id]=+e.target.value
 $('app').onchange=e=>state.app=e.target.value
 for(const id of ['face','extras'])$(id).oninput=e=>{state[id]=e.target.value;ownTheme()}
 $('scores').onclick=async()=>{if(await ask('High scores','Reset the high scores of all games?','Reset'))resetScores=true}
@@ -235,10 +236,10 @@ $('save').onclick=async()=>{
   if(changed.length&&!await ask('Passwords',`Change the ${changed.map(([,label])=>label).join(' and ')} password?`,'Change'))return
   if(state.link.length>LINK_MAX)return tell('QR code',`The link can have ${LINK_MAX} characters. This one has ${state.link.length}.`)
   if(state.flip&&!state.link)return tell('QR code','Add a link first.')
-  if(saved.wifi&&!state.wifi&&!await ask('Wi-Fi','This page then only opens with SETUP.','Turn off'))return
+  if(saved.wifi!==state.wifi&&!await ask('Wi-Fi',MOVES[state.wifi],'Change'))return
   const form=new URLSearchParams(),differs=id=>JSON.stringify(state[id])!==JSON.stringify(saved[id])
   if(differs('name')&&state.name.trim())form.append('name',state.name)
-  for(const id of ['colour','light','hold','app','theme','face','extras','link'])if(differs(id))form.append(id,state[id])
+  for(const id of ['colour','light','hold','wifi','app','theme','face','extras','link'])if(differs(id))form.append(id,state[id])
   for(const id of SWITCHES)if(differs(id))form.append(id,+state[id])
   if(differs('hidden'))form.append('hidden',state.hidden.join(','))
   if(differs('scenes'))form.append('scenes',state.scenes.map(s=>[+s.on,s.art,s.art?'':s.text].join(',')).join('\n'))

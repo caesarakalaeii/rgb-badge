@@ -26,7 +26,8 @@ constexpr int BADGE_MAX_APPS = 32;       // room for best scores in the settings
 static_assert(BADGE_APP_COUNT <= BADGE_MAX_APPS, "BadgeSettings::best has no room for more apps");
 
 // What the platform keeps over a power cycle (src/core/settings_store.h).
-// wifi: the platform may join its network (docs/adr/0011). meet: it may send and hear beacons (src/core/meet.h).
+// wifi: a BADGE_WIFI_* (docs/adr/0011, docs/adr/0017). meet: it may send and hear beacons (src/core/meet.h).
+enum : uint8_t { BADGE_WIFI_OFF, BADGE_WIFI_JOIN, BADGE_WIFI_OWN };  // JOIN: a network it knows. OWN: the badge's own, which leaves no room for MEET
 struct BadgeSettings {
   uint8_t app, brightness, sound, wifi;
   uint16_t best[BADGE_MAX_APPS];
@@ -132,7 +133,7 @@ inline bool badge_begin(Badge &b, uint32_t seed) {
   if (b.set.app >= BADGE_APP_COUNT) b.set.app = BADGE_DEFAULTS.app;
   b.set.brightness = b.set.brightness < 1 ? 1 : b.set.brightness > BADGE_LEVELS ? BADGE_LEVELS : b.set.brightness;
   b.set.sound = b.set.sound != 0;
-  b.set.wifi = b.set.wifi != 0;
+  if (b.set.wifi > BADGE_WIFI_OWN) b.set.wifi = BADGE_WIFI_OFF;
   b.set.meet = b.set.meet != 0;
   if (!badge_clean_name(b.set.name, b.set.name, sizeof b.set.name)) strcpy(b.set.name, BADGE_DEFAULT_NAME);
   meet_begin(b.meet);
@@ -200,8 +201,9 @@ inline void badge_menu(Badge &b, uint8_t pressed, uint8_t at_hand, float dt) {
   } else if (line == BADGE_LINE_SOUND) {
     b.set.sound = !b.set.sound;
   } else if (line == BADGE_LINE_WIFI) {
-    b.set.wifi = !b.set.wifi;
+    b.set.wifi = (b.set.wifi + 1) % (BADGE_WIFI_OWN + 1);
   } else if (line == BADGE_LINE_MEET) {
+    if (b.set.wifi == BADGE_WIFI_OWN) return;
     b.set.meet = !b.set.meet;
     meet_begin(b.meet);
   } else if (line == BADGE_LINE_SETUP) {
@@ -238,8 +240,10 @@ inline void badge_menu_draw(const Badge &b, BadgeGrb grb) {
     if (at) badge_text(grb, 0, y, ">", c);
     badge_text(grb, 4, y, line >= 0 ? BADGE_APPS[line].name : line == BADGE_LINE_LIGHT ? "LIGHT" : line == BADGE_LINE_SOUND ? "SOUND" : line == BADGE_LINE_WIFI ? "WIFI" : line == BADGE_LINE_MEET ? "MEET" : "SETUP", c);
     char level[2] = {(char)('0' + b.set.brightness), 0};
-    bool on = line == BADGE_LINE_SOUND ? b.set.sound : line == BADGE_LINE_WIFI ? b.set.wifi : b.set.meet;
-    const char *value = line == BADGE_LINE_LIGHT ? level : line < BADGE_LINE_LIGHT && line != BADGE_LINE_SETUP ? (on ? "ON" : "OFF") : "";
+    static const char *const WIFI[] = {"OFF", "JOIN", "OWN"};
+    const char *value = line == BADGE_LINE_LIGHT ? level : line == BADGE_LINE_SOUND ? (b.set.sound ? "ON" : "OFF")
+                        : line == BADGE_LINE_WIFI ? WIFI[b.set.wifi] : line != BADGE_LINE_MEET ? ""
+                        : b.set.wifi == BADGE_WIFI_OWN ? "-" : b.set.meet ? "ON" : "OFF";
     if (at && b.edit) badge_colour(light, BADGE_AMBER, c);
     badge_text(grb, LED_W - badge_text_width(value), y, value, c);  // flush right
   }

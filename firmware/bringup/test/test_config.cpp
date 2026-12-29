@@ -32,6 +32,7 @@ static void test_values() {
   assert(shows("\"flip\":false,\"link\":\"\"") && set("flip", "1") && set("link", link) && s.flip && !strcmp(s.link, link) && shows(link));
   for (const std::string &bad : {std::string("a b"), std::string("a\nb"), std::string("\xc3\xa4"), std::string(QR_TEXT_MAX + 1, 'x')}) assert(!set("link", bad));
   assert(!strcmp(s.link, link) && set("link", std::string(QR_TEXT_MAX, 'x')) && strlen(s.link) == QR_TEXT_MAX && set("link", "") && !*s.link);
+  assert(shows("\"wifi\":0") && set("wifi", "2") && s.wifi == BADGE_WIFI_OWN && shows("\"wifi\":2") && !set("wifi", "3") && set("wifi", "0"));
   s.best[3] = 9;
   assert(!set("unknown", "1") && s.best[3] == 9 && set("scores", "reset") && !s.best[3]);
 }
