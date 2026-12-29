@@ -51,5 +51,10 @@ network and the page with it.
 - OTA needs the PC on the badge's network.
 - Whoever has the password can use the page, which has no login, just like
   anyone on a joined network.
-- Not yet tried on a badge: the memory left with an app, the page and the
-  packets at once, and how phones behave.
+- Measured on cc:8c on 2026-12-29 with the rail off, so without an app: 77 kB of
+  internal RAM left with the own network and the page, 66 kB with the packets
+  between badges as well.
+- JOIN together with MEET left 9 kB on the same day. The page did not answer
+  until MEET was switched off. On that phone's hotspot the fixed address held,
+  but the `.local` name got no answer from another device.
+- Not yet tried: the same with an app running, and how phones behave.

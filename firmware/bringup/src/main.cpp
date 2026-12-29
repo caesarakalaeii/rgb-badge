@@ -1738,7 +1738,8 @@ void loop() {
     ui.set.brightness = constrain(con.parseInt(), 1, BADGE_LEVELS);
     con.printf("badge: light %d of %d\n", ui.set.brightness, BADGE_LEVELS);
   } else if (cmd == 'n') {
-    ui.set.wifi = constrain(con.parseInt(), BADGE_WIFI_OFF, BADGE_WIFI_OWN);
+    const long mode = con.parseInt();  // constrain() is a macro, which would read it three times
+    ui.set.wifi = (uint8_t)constrain(mode, BADGE_WIFI_OFF, BADGE_WIFI_OWN);
   } else if (cmd == 'F') {
     put_command(con.readStringUntil('\n'));
   } else if (cmd == 'x') {
