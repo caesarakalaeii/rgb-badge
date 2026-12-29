@@ -350,7 +350,7 @@ int main() {
     // Settings as from a store that was never written: an app it does not have, no brightness.
     b.set = {200, 0, 7, 9, {}, 0, "", 5, {}};
     badge_begin(b, 1);
-    assert(b.set.app == 0 && b.set.brightness == 1 && b.set.sound == 1 && b.set.wifi == 1 && !b.menu);
+    assert(b.set.app == 0 && b.set.brightness == 1 && b.set.sound == 1 && b.set.wifi == BADGE_WIFI_OFF && !b.menu);
     assert(BADGE_DEFAULTS.wifi == 0);  // Wi-Fi is off until the menu switches it on
     badge_end(b);
     b.set = BADGE_DEFAULTS;
@@ -400,12 +400,18 @@ int main() {
     go(BADGE_LINE_SOUND);
     press(BADGE_MIDDLE);
     assert(b.set.sound == 0);
-    // Wi-Fi the same, on and off again.
+    // Wi-Fi: joining a network, the badge's own, and off again. MEET cannot be switched beside the badge's own.
     go(BADGE_LINE_WIFI);
     press(BADGE_MIDDLE);
-    assert(b.set.wifi == 1);
+    assert(b.set.wifi == BADGE_WIFI_JOIN);
     press(BADGE_MIDDLE);
-    assert(b.set.wifi == 0);
+    assert(b.set.wifi == BADGE_WIFI_OWN);
+    go(BADGE_LINE_MEET);
+    press(BADGE_MIDDLE);
+    assert(b.set.meet == 0);
+    go(BADGE_LINE_WIFI);
+    press(BADGE_MIDDLE);
+    assert(b.set.wifi == BADGE_WIFI_OFF);
     // Meeting other badges too.
     go(BADGE_LINE_MEET);
     press(BADGE_MIDDLE);

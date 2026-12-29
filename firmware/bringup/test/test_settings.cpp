@@ -86,5 +86,20 @@ int main() {
   net_forget_all(net);
   assert(net_save(wifi, net) && net_load(wifi, back_net) && back_net.n == 0 && !strcmp(back_net.ota, "update-me"));
 
+  // The password of the badge's own network is kept by itself, without ending wifi_secret.h's networks, and forgotten with the networks.
+  FakeStore own;
+  uint32_t dice = 1;
+  auto random = [&] { return dice = dice * 1664525u + 1013904223u; };
+  net = {}, net_make_own(net, random);
+  const std::string first = net.own;
+  assert(first.size() == NET_OWN_CHARS && net_password_ok(first) && first.find_first_of("01IO") == std::string::npos);
+  assert(net_save_own(own, net) && !net_load(own, back_net) && back_net.own == first);
+  for (char c : first) assert(badge_glyph(c));  // the matrix can show it
+  assert(net_add(net, "home", "password1") && net_save(own, net) && net_load(own, back_net) && back_net.n == 1 && back_net.own == first);
+  net_forget_all(net);
+  assert(!net.own[0]);
+  net_make_own(net, random);
+  assert(net.own != first && net_save_own(own, net) && net_load(own, back_net) && !strcmp(back_net.own, net.own));
+
   puts("settings_store.h and net_config.h ok");
 }

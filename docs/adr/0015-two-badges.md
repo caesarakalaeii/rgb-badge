@@ -3,6 +3,7 @@
 - Status: Proposed
 - Date: 2026-12-27
 - Changes: ADR 0011 and ADR 0013 (Wi-Fi and MEET are off while one of these apps runs)
+- Changed by: ADR 0017 (the badge's own network stays up beside them)
 
 ## Context
 
@@ -56,8 +57,8 @@ What other badges do with being near each other:
 
 ## Consequences
 
-- No OTA update, no stream, no settings page and no MEET while one of these
-  apps runs.
+- No MEET while one of these apps runs, and no OTA update, stream or settings
+  page either, unless WIFI is on OWN (ADR 0017).
 - The first four apps and the radio take 25 kB of flash.
 - Packets are neither encrypted nor signed. Anyone nearby can read them, pose
   as a badge or spoil a game. `link_receive()` and the apps check what they

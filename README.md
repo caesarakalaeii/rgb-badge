@@ -95,18 +95,19 @@ python3 test_badapple.py       # checks every frame the firmware reads against t
 `firmware/bringup/` builds two firmwares for the PDB from one source. Networks and passwords are set on the badge's settings page (SETUP in its menu). To build some in, create the git-ignored `src/wifi_secret.h` with `#define WIFI_NETWORKS {"SSID", "password"}, {"SSID", "password"}` (as many networks as wanted) and `#define OTA_PASS "..."`. To stream pictures, add `#define STREAM_PASS "..."`. It must differ from `OTA_PASS`, because the stream sends it unencrypted.
 
 - `pdb`: the bring-up probe for the bench. It has a serial and Wi-Fi console with commands for the PD contract, the rail, the LEDs, the IMU, the microphone and the microSD card ([`docs/pdb-bringup-u2.md`](docs/pdb-bringup-u2.md)).
-- `badge`: the badge itself. Its Wi-Fi is off until the menu's WIFI line switches it on; then it takes OTA updates and streams, but opens no TCP console ([ADR 0011](docs/adr/0011-wifi-in-the-badge-build.md)). At boot it asks the power bank for its highest fixed contract up to 20 V, switches the 5 V rail on with a 6 A limit and starts the badge's mode. While the rail is off it tries again every 10 s ([ADR 0008](docs/adr/0008-badge-mode-menu-and-simulator.md)).
+- `badge`: the badge itself. Its Wi-Fi is off until the menu's WIFI line switches it on; then it takes OTA updates and streams, but opens no TCP console ([ADR 0011](docs/adr/0011-wifi-in-the-badge-build.md), [ADR 0017](docs/adr/0017-the-badges-own-network.md)). At boot it asks the power bank for its highest fixed contract up to 20 V, switches the 5 V rail on with a 6 A limit and starts the badge's mode. While the rail is off it tries again every 10 s ([ADR 0008](docs/adr/0008-badge-mode-menu-and-simulator.md)).
 - `bims`: `badge` with only the apps in its `custom_apps` list in `platformio.ini`, and only the name badge's scenes in `custom_scenes`, in that order (`allchat`, `motto`, `iron`, `logo`, `citizens`, `emote`). Copy it to make your own selection. Leaving out DOOM also leaves out its engine, which frees 69 kB of internal RAM.
 
 The badge's mode (`src/core/badge.h`) runs one app at a time and has a menu for choosing the app and changing the settings:
 
 - In an app, all three side buttons belong to the app.
 - Holding the middle button for 2.5 s opens the menu (5 s in DASH, BLEND and DOOM, where holding it is part of the game). A bar along the top row shows how long is left.
-- In the menu, the top and bottom buttons move the cursor and the middle button chooses. The menu is one scrolling list under three headings: SHOW, PLAY and SET. SET has LIGHT (brightness, 8 steps; 4 is each app as tuned), SOUND (whether apps hear the microphone) and WIFI (off by default; on, the badge joins the strongest network in range of those listed in `src/wifi_secret.h`, such as home and a phone's hotspot, for OTA updates and streaming).
+- In the menu, the top and bottom buttons move the cursor and the middle button chooses. The menu is one scrolling list under three headings: SHOW, PLAY and SET. SET has LIGHT (brightness, 8 steps; 4 is each app as tuned), SOUND (whether apps hear the microphone) and WIFI: OFF (the default), JOIN (the badge joins the strongest network in range that it knows, such as home or a phone's hotspot) or OWN (it opens its own network, `BADGE-` and four digits). With either, the settings page, OTA updates and streaming work.
+- With WIFI on OWN the settings page is always at `http://192.168.4.1`, also while an app talks to another badge. SETUP shows the QR code and the password to join; both stay the same until the networks are forgotten in SETUP. The network has no internet, and MEET pauses while it is up.
 - The menu closes on its own after 30 s.
 - The badge keeps the app, the settings and each game's best score over a power cycle. They are stored by the app's name, so changing the app list does not mix them up. AQUARIUM keeps its limit and its number of fish in place of a score, so the settings page's reset of the scores resets them too.
 - MEET (off by default) sends the badge's name over Bluetooth and notices other badges that do the same: KAOMOJI reacts to them, and SAVER says hello. Knocking two badges together is a high five. Anyone nearby can read the name while it is on.
-- SETUP opens the settings page: name, colours, scenes, apps in the menu, networks and passwords. Scan the QR code on the matrix, or type the address under it. The badge uses a network it knows or, after 20 s, opens its own ([ADR 0014](docs/adr/0014-setup-and-the-settings-page.md)). On a network it shows its address, and the code opens the page there; on its own network the code first joins the phone and then opens the page. Once the page has given it a network, it changes over to that. The top and bottom buttons pressed together forget all networks and start again with the badge's own. Any single button closes SETUP. While WIFI is on, the page is there without SETUP too, for anyone on the same network, but networks and passwords only change while SETUP is open.
+- SETUP opens the settings page: name, colours, scenes, apps in the menu, networks and passwords. Scan the QR code on the matrix, or type the address under it. The badge uses a network it knows or, after 20 s, opens its own ([ADR 0014](docs/adr/0014-setup-and-the-settings-page.md)). On a network it shows its address, and the code opens the page there; on its own network the code first joins the phone and then opens the page. Once the page has given it a network, it changes over to that. The top and bottom buttons pressed together forget all networks and start again with the badge's own. Any single button closes SETUP. While WIFI is on JOIN or OWN, the page is there without SETUP too, for anyone on the same network, but networks and passwords only change while SETUP is open.
 - On a network it knows, the badge has the same address every time, so the page can be bookmarked. If a phone's hotspot picks a new subnet when it is switched on, the first three numbers still change ([ADR 0014](docs/adr/0014-setup-and-the-settings-page.md)).
 - The name is `UWU` until it is set. It can have up to 64 characters: one that does not fit runs through. MEET sends the first 16.
 - No frame shows any colour above 16 of 255.
@@ -151,13 +152,13 @@ Every app has its own host test, `test/test_<name>.cpp` (the videos share `test/
 ```bash
 cd firmware/bringup
 pio run -e badge -t upload   # flash the badge over USB (a PC gives 5 V only, so the LEDs stay dark until it is back on a power bank)
-PLATFORMIO_UPLOAD_FLAGS=--auth=OTA_PASS pio run -e badge -t upload --upload-port ADDRESS   # over Wi-Fi, once WIFI is ON
+PLATFORMIO_UPLOAD_FLAGS=--auth=OTA_PASS pio run -e badge -t upload --upload-port ADDRESS   # over Wi-Fi, with WIFI on JOIN, or on OWN at 192.168.4.1
 for t in test/test_*.cpp; do g++ -std=c++17 -O2 -Isrc -o /tmp/t "$t" && /tmp/t || break; done   # every host test
 ```
 
 #### Two badges
 
-RADAR, SYNC, DUEL, TAG and AQUARIUM talk to another badge that runs the same app (RADAR sees one in any of the five). They need no network: the badges talk directly over the Wi-Fi radio, so a badge leaves its Wi-Fi network and pauses MEET while one of these apps runs: no OTA update, stream or settings page until it is left ([ADR 0015](docs/adr/0015-two-badges.md)).
+RADAR, SYNC, DUEL, TAG and AQUARIUM talk to another badge that runs the same app (RADAR sees one in any of the five). They need no network: the badges talk directly over the Wi-Fi radio, so with WIFI on JOIN a badge leaves its network while one of these apps runs: no OTA update, stream or settings page until it is left. With WIFI on OWN the badge's network stays up beside them. MEET pauses either way ([ADR 0015](docs/adr/0015-two-badges.md)).
 
 - To start DUEL or TAG, knock the badges together, or press both middle buttons within 2.5 s.
 - In AQUARIUM a visit starts by itself in the zones CLOSE and TOUCH and takes about half a minute; the next one can start two minutes later. A tank that is full, eggs included, gets no eggs. An empty tank gets a new fish when it is fed.
@@ -179,7 +180,7 @@ python3 host/sdcard.py /dev/sdX                   # or, with the card in the PC:
 
 #### Streaming
 
-`host/stream.py` puts the PC's screen, or a part of it, on the badge over Wi-Fi at 30 frames a second (up to about 40). It works with the bench firmware `pdb`, and with the `badge` build while its WIFI setting is on. It captures with `wf-recorder`, so it needs a Wayland compositor with wlr-screencopy (Hyprland, Sway). It shrinks the picture by area, doubles the colour, and turns it from sRGB into the LEDs' linear light. The badge takes the frames on TCP port 7777 after `STREAM_PASS` from `src/wifi_secret.h` (or `BADGE_PASSWORD`), switches to STREAM, and keeps its LIGHT setting ([ADR 0010](docs/adr/0010-picture-stream-over-wifi.md)).
+`host/stream.py` puts the PC's screen, or a part of it, on the badge over Wi-Fi at 30 frames a second (up to about 40). It works with the bench firmware `pdb`, and with the `badge` build while its WIFI setting is on JOIN or OWN. It captures with `wf-recorder`, so it needs a Wayland compositor with wlr-screencopy (Hyprland, Sway). It shrinks the picture by area, doubles the colour, and turns it from sRGB into the LEDs' linear light. The badge takes the frames on TCP port 7777 after `STREAM_PASS` from `src/wifi_secret.h` (or `BADGE_PASSWORD`), switches to STREAM, and keeps its LIGHT setting ([ADR 0010](docs/adr/0010-picture-stream-over-wifi.md)).
 
 ```bash
 cd firmware/bringup

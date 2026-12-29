@@ -52,7 +52,7 @@ inline std::string config_json(const BadgeSettings &s, const NetConfig &net, con
   auto flag = [](bool on) { return std::string(on ? "true" : "false"); };
   add("name", config_quote(s.name)), add("colour", config_colour(l.name_rgb));
   add("light", std::to_string(s.brightness)), add("sound", flag(s.sound));
-  add("meet", flag(s.meet)), add("hello", flag(l.hello)), add("five", flag(l.five)), add("wifi", flag(s.wifi));
+  add("meet", flag(s.meet)), add("hello", flag(l.hello)), add("five", flag(l.five)), add("wifi", std::to_string(s.wifi));
   add("hold", std::to_string(l.hold_s)), add("app", config_quote(BADGE_APPS[s.app].name));
   add("theme", std::to_string(l.theme)), add("face", config_colour(l.face_rgb)), add("extras", config_colour(l.extras_rgb));
   add("apps", config_list(BADGE_APP_COUNT, [&](int i) { return config_quote(BADGE_APPS[i].name); }));
@@ -135,7 +135,7 @@ inline bool config_apply(BadgeSettings &s, NetConfig &net, const ConfigScenes &b
   if (key == "extras") return config_rgb(v, l.extras_rgb);
   if (key == "light") return config_number(v, 1, BADGE_LEVELS, s.brightness);
   if (key == "sound") return config_number(v, 0, 1, s.sound);
-  if (key == "wifi") return config_number(v, 0, 1, s.wifi);
+  if (key == "wifi") return config_number(v, 0, BADGE_WIFI_OWN, s.wifi);
   if (key == "meet") return config_number(v, 0, 1, s.meet);
   if (key == "hello") return config_number(v, 0, 1, l.hello);
   if (key == "five") return config_number(v, 0, 1, l.five);

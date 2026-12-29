@@ -65,12 +65,16 @@ static WiFiServer server(23);
 static Badge ui;  // the badge's mode (see ui_frame())
 static BeaconRadio beacons;
 static bool link_wanted();
-// Wi-Fi: the bench build always, the BADGE build while the menu's WIFI line is on. Not while an app
-// talks to another badge: that needs the radio on its own channel.
+static void link_close();
+static bool link_up;
+// The badge's own network stays up all the time, and beside it an app can talk to another badge, as both are on
+// LINK_CHANNEL (docs/adr/0017). A network it joins has a channel of its own, so there the app comes first.
+// The bench build joins whatever the menu's WIFI line says, unless that is OWN.
+static bool own_mode() { return ui.set.wifi == BADGE_WIFI_OWN; }
 #ifdef BADGE
-static bool wifi_wanted() { return ui.setup || (ui.set.wifi && !link_wanted()); }
+static bool wifi_wanted() { return ui.setup || own_mode() || (ui.set.wifi && !link_wanted()); }
 #else
-static bool wifi_wanted() { return !link_wanted(); }
+static bool wifi_wanted() { return own_mode() || !link_wanted(); }
 #endif
 static struct Console : Stream {
   WiFiClient net;
@@ -118,6 +122,7 @@ static_assert(sizeof OTA_PASS > NET_PASS_MIN && sizeof OTA_PASS <= NET_PASS_MAX 
 static_assert(sizeof STREAM_PASS > NET_PASS_MIN && sizeof STREAM_PASS <= NET_PASS_MAX + 1, "STREAM_PASS needs 8 to 63 characters");
 #endif
 static NetConfig net_config;
+static Preferences settings;
 static WiFiServer stream_server(STREAM_PORT);
 static WiFiClient stream_client;
 static size_t stream_have;
@@ -155,7 +160,8 @@ static void net_name(char name[SETUP_LINE_MAX + 1]) {
   snprintf(name, SETUP_LINE_MAX + 1, "BADGE-%04X", (unsigned)(ESP.getEfuseMac() >> 32 & 0xFFFF));
 }
 
-static bool net_on, net_up, net_own;  // the radio is on; joined, with the services running; it is the badge's own network
+static bool net_on, net_up, net_own;  // the radio is on; the services are running; it is the badge's own network
+static IPAddress net_address() { return net_own ? WiFi.softAPIP() : WiFi.localIP(); }
 
 static const int OTA_STALL_MS = 10000;  // how long an upload may pause; the PC gives up after as long
 
@@ -181,7 +187,7 @@ static void net_services_start() {
     ArduinoOTA.begin();
   }
   net_up = true;
-  con.printf("wifi: %s, %u kB internal RAM left\n", WiFi.localIP().toString().c_str(),
+  con.printf("wifi: %s, %u kB internal RAM left\n", net_address().toString().c_str(),
              (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1000));
 }
 
@@ -191,6 +197,7 @@ static void net_services_stop() {
 }
 
 static void net_stop() {
+  if (link_up) link_close();  // it was using the badge's own network's radio
   if (net_up) net_services_stop();
   WiFi.scanDelete();
   if (net_own) WiFi.softAPdisconnect(true);
@@ -198,6 +205,38 @@ static void net_stop() {
   WiFi.mode(WIFI_OFF);
   net_on = net_own = false;
   con.println("wifi: off");
+}
+
+// The badge's own network, at the same address every time. Its password is made once, with the radio on: only
+// then are the ESP32's random numbers good enough for one.
+static const int LINK_CHANNEL = 6;  // also of the packets to other badges
+static bool own_network() {
+  char name[SETUP_LINE_MAX + 1];
+  net_name(name);
+  if (net_on) net_stop();
+  if (link_up) link_close();
+  net_on = WiFi.mode(WIFI_AP);
+  if (net_on && !net_config.own[0]) {
+    net_make_own(net_config, esp_random);
+    if (!net_save_own(settings, net_config)) con.println("wifi: own password NOT saved");
+  }
+  net_own = net_on && WiFi.softAP(name, net_config.own, LINK_CHANNEL);
+  if (net_own) con.printf("wifi: own network %s\n", name);
+  else if (net_on) net_stop();
+  return net_own;
+}
+
+// Opens it for WIFI set to OWN. An app that holds the memory it needs starts again, in PSRAM.
+static void own_poll() {
+  static const uint32_t RETRY_MS = 5000;
+  static const size_t OWN_NEEDS = 60000;
+  static uint32_t retry_at;
+  if (beacons.running() || (int32_t)(millis() - retry_at) < 0) return;  // meet_poll() stops Bluetooth first
+  retry_at = millis() + RETRY_MS;
+  const bool restart = ui.live && heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < OWN_NEEDS;
+  if (restart) badge_stop(ui);
+  if (!own_network()) con.println("wifi: own network did NOT start");
+  if (restart && !badge_start(ui)) ui.menu = true;
 }
 
 static bool net_joining;  // a known network was found, and joining it needs its time
@@ -305,15 +344,7 @@ static void net_pin_poll() {
 
 static bool net_joined() { return WiFi.status() == WL_CONNECTED && !net_lost && net_pin == PIN_DONE; }  // and the address stays
 
-// Call often. On the network while wifi_wanted(), off it when not (the BADGE build's default,
-// docs/adr/0011). Once joined it starts OTA, the picture stream and, in the bench build only, the
-// TCP console; a new client replaces the old one.
-static void net_poll() {
-  if (!wifi_wanted() || (net_own && !ui.setup)) {
-    if (net_on) net_stop();
-    return;
-  }
-  if (net_own) return;
+static void net_join_poll() {
   const bool fresh = !net_on;
   if (fresh) {
     static bool watched;
@@ -328,7 +359,18 @@ static void net_poll() {
   }
   net_join(fresh);
   net_pin_poll();
-  if (!net_up && net_joined()) net_services_start();
+}
+
+// Call often. On a network while wifi_wanted(), off it when not (the BADGE build's default, docs/adr/0011): the
+// badge's own if WIFI is OWN, or if SETUP had to open it. There it starts OTA, the picture stream and, in the
+// bench build only, the TCP console; a new client replaces the old one.
+static void net_poll() {
+  if (!wifi_wanted() || (net_own && !ui.setup && !own_mode())) {
+    if (net_on) net_stop();
+    return;
+  }
+  if (!net_own) own_mode() ? own_poll() : net_join_poll();
+  if (!net_up && (net_own || (net_on && net_joined()))) net_services_start();
   if (!net_up) return;
   if (net_config.ota[0]) ArduinoOTA.handle();
   if (server.hasClient()) con.net = server.accept();
@@ -341,7 +383,6 @@ static ConfigScenes built_in_scenes() {
   return {names, SAVER_BUILT_IN};
 }
 static SetupPortal portal(built_in_scenes());
-static Preferences settings;
 
 static BadgeSettings ui_saved;
 static void settings_keep() {
@@ -350,23 +391,14 @@ static void settings_keep() {
   ui_saved = ui.set;  // tried once per change, so a failing store is not written 60 times a second
 }
 
-// The badge's own network, for when none it knows is there: its name and the code are on the matrix.
-static bool setup_own_network() {
-  char name[SETUP_LINE_MAX + 1];
-  net_name(name);
-  if (net_on) net_stop();
-  net_on = net_own = WiFi.mode(WIFI_AP) && WiFi.softAP(name, portal.password());
-  return net_own;
-}
-
 // How to get to the page at `at`: while nobody has joined the badge's own network, how to join it.
 static void setup_show(IPAddress at, bool join) {
   SetupScreen &screen = ui.screen;
   screen = {};
   if (join) {
-    net_name(screen.lines[0]), strcpy(screen.lines[1], "PASSWORD"), strcpy(screen.lines[2], portal.password());
+    net_name(screen.lines[0]), strcpy(screen.lines[1], "PASSWORD"), strcpy(screen.lines[2], net_config.own);
     con.printf("setup: join %s\n", screen.lines[0]);
-    return qr_encode(screen.qr, (String("WIFI:T:WPA;S:") + screen.lines[0] + ";P:" + portal.password() + ";;").c_str(), SETUP_QR_VERSION);
+    return qr_encode(screen.qr, (String("WIFI:T:WPA;S:") + screen.lines[0] + ";P:" + net_config.own + ";;").c_str(), SETUP_QR_VERSION);
   }
   snprintf(screen.lines[0], sizeof screen.lines[0], "%u.%u.", at[0], at[1]);
   snprintf(screen.lines[1], sizeof screen.lines[1], "%u.%u", at[2], at[3]);
@@ -393,7 +425,7 @@ static void page_apply(const BadgeSettings &was, const NetConfig &net_was) {
   if (!memcmp(&net_config, &net_was, sizeof net_config)) return;
   if (!net_save(settings, net_config)) con.println("page: networks NOT saved");
   if (net_up) net_services_stop(), net_services_start();  // with the new passwords
-  if (net_own && net_config.n && memcmp(net_config.nets, net_was.nets, sizeof net_config.nets)) setup_again = true;  // onto the network just given
+  if (net_own && !own_mode() && net_config.n && memcmp(net_config.nets, net_was.nets, sizeof net_config.nets)) setup_again = true;  // onto the network just given
 }
 
 // The settings page, for as long as the badge is on a network.
@@ -401,7 +433,7 @@ static void page_poll() {
   static const uint32_t RETRY_MS = 2000;
   static uint32_t tried_at;
   const bool joined = net_up && net_joined(), reachable = net_own || joined;
-  const IPAddress at = net_own ? WiFi.softAPIP() : WiFi.localIP();
+  const IPAddress at = net_address();
   const BadgeSettings was = ui.set;
   const NetConfig net_was = net_config;
   if (portal.exchange(ui.set, net_config)) page_apply(was, net_was);
@@ -415,7 +447,7 @@ static void page_poll() {
 }
 
 // SETUP: shows how to reach the page, which may then change networks and passwords too. Without a
-// known network for SETUP_JOIN_MS the badge opens its own; one it is just joining gets SETUP_FINISH_MS
+// known network for SETUP_JOIN_MS, or with WIFI set to OWN, the badge opens its own; one it is just joining gets SETUP_FINISH_MS
 // more. What it shows follows the network: the address once joined, also after the page has given it a
 // network. Top and bottom pressed together forget the networks, and it starts again with the badge's own.
 static void setup_poll() {
@@ -440,16 +472,18 @@ static void setup_poll() {
   if (portal.setup_over()) return badge_setup_close(ui);
   if (!net_own) {
     const uint32_t waited = millis() - since;
-    if (net_up && net_joined()) {
+    if (own_mode()) {
+      return;  // net_poll() opens it
+    } else if (net_up && net_joined()) {
       since = millis();
     } else if (net_config.n && waited < SETUP_JOIN_MS + (net_joining ? SETUP_FINISH_MS : 0)) {
       if (shown) shown = false, setup_begin(ui.screen);  // the network has gone
       return setup_wait(ui.screen, waited < SETUP_JOIN_MS ? SETUP_JOIN_MS - waited : 0);
-    } else if (!setup_own_network()) {
+    } else if (!own_network()) {
       return badge_setup_close(ui);
     }
   }
-  const IPAddress at = net_own ? WiFi.softAPIP() : WiFi.localIP();
+  const IPAddress at = net_address();
   if (!portal.serves(at)) return;  // page_poll() starts it
   const bool join = net_own && !WiFi.softAPgetStationNum();
   if (shown && join == shown_join && at == shown_at) return;
@@ -1372,7 +1406,6 @@ static const float MATRIX_ACC_X = 1, MATRIX_ACC_Y = 1;
 
 // The radio to another badge (src/core/link.h, docs/adr/0015): packets by ESP-NOW
 // broadcast. They come in on another task; link_queue brings them to the loop.
-static const int LINK_CHANNEL = 6;
 static const uint8_t LINK_ALL[6] = {255, 255, 255, 255, 255, 255};
 struct LinkEvent {
   uint32_t at;
@@ -1381,13 +1414,13 @@ struct LinkEvent {
 };
 static Link link_state;
 static QueueHandle_t link_queue;
-static bool link_up, link_bench;  // link_bench: switched on from the console, without an app
+static bool link_bench;  // link_bench: switched on from the console, without an app
 
 static bool link_wanted() { return !ui.setup && (link_bench || (ui_on && BADGE_APPS[ui.set.app].link)); }
 
 static void link_close() {
   esp_now_deinit();
-  WiFi.mode(WIFI_OFF);
+  if (!net_own) WiFi.mode(WIFI_OFF);
   link_up = false;
   con.println("link: off");
 }
@@ -1398,8 +1431,9 @@ static bool link_open() {
   uint8_t mac[6];
   esp_read_mac(mac, ESP_MAC_WIFI_STA);
   esp_now_peer_info_t all = {};
-  memcpy(all.peer_addr, LINK_ALL, 6), all.ifidx = WIFI_IF_STA;
-  link_up = WiFi.mode(WIFI_STA) && esp_wifi_set_channel(LINK_CHANNEL, WIFI_SECOND_CHAN_NONE) == ESP_OK && esp_now_init() == ESP_OK && esp_now_add_peer(&all) == ESP_OK &&
+  memcpy(all.peer_addr, LINK_ALL, 6), all.ifidx = net_own ? WIFI_IF_AP : WIFI_IF_STA;
+  const bool radio = net_own || (WiFi.mode(WIFI_STA) && esp_wifi_set_channel(LINK_CHANNEL, WIFI_SECOND_CHAN_NONE) == ESP_OK);
+  link_up = radio && esp_now_init() == ESP_OK && esp_now_add_peer(&all) == ESP_OK &&
             esp_now_register_recv_cb([](const esp_now_recv_info_t *info, const uint8_t *bytes, int n) {
               LinkEvent e = {millis(), info->rx_ctrl->rssi, {}};
               if (n != sizeof e.bytes) return;
@@ -1423,8 +1457,8 @@ static void link_poll() {
   static uint32_t retry_at, send_at, self_at;
   if (!link_wanted()) return;
   if (!link_up) {
-    // meet_poll() and page_poll() stop these first: Bluetooth needs a Wi-Fi that sleeps, and this one must not; the page's server still uses the old network.
-    if (beacons.running() || portal.running()) return;
+    // meet_poll() and page_poll() stop these first: Bluetooth needs a Wi-Fi that sleeps, and this one must not; the page's server still uses the network that was joined.
+    if (beacons.running() || (portal.running() && !net_own)) return;
     if ((int32_t)(millis() - retry_at) < 0) return;
     retry_at = millis() + 5000;
     if (!link_open()) return;
@@ -1495,10 +1529,10 @@ static void ui_start(int app) {
 
 // Bluetooth on and off with the MEET setting; while on, the beacons heard go to the badge's mode.
 static void meet_poll() {
-  if (!ui.set.meet || ui.setup || link_wanted()) {
+  if (!ui.set.meet || ui.setup || link_wanted() || own_mode()) {
     if (!beacons.running()) return;
     beacons.stop();
-    if (net_on) WiFi.setSleep(false);
+    if (net_on && !net_own) WiFi.setSleep(false);
     return;
   }
   if (!beacons.running()) {
@@ -1704,7 +1738,7 @@ void loop() {
     ui.set.brightness = constrain(con.parseInt(), 1, BADGE_LEVELS);
     con.printf("badge: light %d of %d\n", ui.set.brightness, BADGE_LEVELS);
   } else if (cmd == 'n') {
-    ui.set.wifi = con.parseInt() != 0;
+    ui.set.wifi = constrain(con.parseInt(), BADGE_WIFI_OFF, BADGE_WIFI_OWN);
   } else if (cmd == 'F') {
     put_command(con.readStringUntil('\n'));
   } else if (cmd == 'x') {
@@ -1749,7 +1783,7 @@ void loop() {
   con.print(" | lanes");
   for (int level : lane_level) con.printf(" %d", level);
   if (net_up)
-    con.printf(" | wifi %s %s %s %d dBm", WiFi.SSID().c_str(), WiFi.macAddress().c_str(), WiFi.localIP().toString().c_str(), WiFi.RSSI());
+    con.printf(" | wifi %s %s %s %d dBm", net_own ? "own" : WiFi.SSID().c_str(), WiFi.macAddress().c_str(), net_address().toString().c_str(), net_own ? 0 : WiFi.RSSI());
   con.printf(" | errs nack-addr %lu nack-data %lu other %lu timeout %lu short %lu"
                 ", imu frames %lu, known-register readback %lu/%lu bad\n",
                 err_count[2], err_count[3], err_count[4], err_count[5], err_count[6], imu_frames, known_bad,
