@@ -574,6 +574,20 @@ int main() {
     int rssi[] = {-40, -80, -60, -90};
     auto pick = [&](int n) { return wifi_pick(known, 2, n, [&](int i) { return ssid[i]; }, [&](int i) { return rssi[i]; }); };
     assert(pick(4) == 1 && pick(2) == 0 && pick(1) == -1 && pick(0) == -1);
+    // The badge's fixed address: an iPhone's hotspot (14 addresses), an Android's, a big network; one too small.
+    auto ip = [](int a, int b, int c, int d) { return (uint32_t)a << 24 | b << 16 | c << 8 | d; };
+    assert(wifi_pin(ip(172, 20, 10, 2), ip(172, 20, 10, 1), ip(255, 255, 255, 240), 3) == ip(172, 20, 10, 11));
+    assert(wifi_pin(ip(192, 168, 43, 17), ip(192, 168, 43, 1), ip(255, 255, 255, 0), 3) == ip(192, 168, 43, 131));
+    assert(wifi_pin(ip(10, 0, 0, 5), ip(10, 0, 0, 6), ip(255, 255, 255, 252), 3) == ip(10, 0, 0, 5));
+    assert(wifi_pin(ip(10, 0, 0, 5), ip(10, 0, 0, 1), 0, 3) == ip(10, 0, 0, 5));
+    for (int bits : {8, 16, 23, 24, 28, 29})
+      for (uint32_t seed = 0; seed < 0x10000; seed += 7) {
+        const uint32_t mask = ~0u << (32 - bits), net = ip(10, 20, 30, 40) & mask, last = net | ~mask;
+        for (uint32_t gateway : {net + 1, last - 1, (net | ~mask >> 1) + 1}) {
+          const uint32_t pin = wifi_pin(net + 2, gateway, mask, seed);
+          assert(pin > net && pin < last && pin != gateway && pin == wifi_pin(net + 3, gateway, mask, seed));  // whatever it was given
+        }
+      }
   }
 
   puts("pd.h, led.h, spectrum.h, fluid.h, mascot.h, badge.h and wifi_pick.h ok");

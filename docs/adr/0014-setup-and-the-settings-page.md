@@ -42,6 +42,11 @@ be able to change them from a phone, whatever its browser.
   every 3 s, and the matrix counts down. If none comes up within 20 s, the
   badge opens its own, `BADGE-` and four digits of its hardware address. One it has found by then gets 10 s more
   to let it in.
+- **The badge has the same address each time it joins a network.** It takes the one the network gives, learns the
+  subnet from it, and moves to a number of its own in the upper half (`wifi_pin()`, from its hardware address). It
+  stays with the given one if another device answers at its own, or if the gateway does not answer it there within
+  2 s, as some networks only let addresses through that they gave. Asking the network for the last address again
+  would be cleaner, but the prebuilt lwIP is made without it.
 - **The matrix shows** a QR code (the page's address, or the login to the badge's own network), and the same as text.
   It follows the network: on the badge's own, the code changes from the login to the address once a phone has joined.
 - **A network saved over the badge's own** is joined at once, and the matrix shows the address there. If it does not
@@ -60,7 +65,10 @@ be able to change them from a phone, whatever its browser.
 
 ## Consequences
 
-- `badge-` and its four digits with `.local` stays the same when the badge's address changes, where the phone or PC can look it up.
+- The fixed address only holds while the network keeps its subnet. A hotspot that picks a new one each time it is
+  switched on still changes the first three numbers; the badge cannot prevent that.
+- The network does not know that the fixed address is in use, and could give it to another device later.
+- `badge-` and its four digits with `.local` stays the same in any case, where the phone or PC can look it up.
 - The page uses plain HTTP. On a shared network, someone who can read its traffic sees the passwords saved, and anyone on it
   could set an update password while SETUP is open. Use the badge's own network or your own hotspot.
 - Anyone on the same network can press the page's buttons, watch the matrix and change the link too.
