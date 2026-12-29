@@ -168,7 +168,7 @@ RADAR, SYNC, DUEL, TAG and AQUARIUM talk to another badge that runs the same app
 
 #### Files on the card
 
-The videos and Doom's data are files on the microSD card (FAT32), not in the firmware ([ADR 0016](docs/adr/0016-videos-on-the-card.md)). Without its file an app shows NOT ON THE CARD (Doom: NO WAD). An OTA update does not bring them, so put them on once for each badge, over USB:
+The videos and Doom's data are files on the microSD card (FAT32), not in the firmware ([ADR 0016](docs/adr/0016-videos-on-the-card.md)). Without its file an app shows NOT ON THE CARD (Doom: NO WAD); NO CARD, NOT FAT32, BAD CARD and NO MEMORY say what else can be wrong. An OTA update does not bring them, so put them on once for each badge, over USB:
 
 ```bash
 cd firmware/bringup

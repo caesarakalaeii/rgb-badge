@@ -22,6 +22,8 @@
 #include <driver/sdmmc_host.h>
 #include <sdmmc_cmd.h>
 #include <esp_vfs_fat.h>
+#include <diskio_impl.h>
+#include <diskio_sdmmc.h>
 #include <esp_rom_crc.h>
 #include <esp_random.h>
 #include <dirent.h>
@@ -1059,20 +1061,63 @@ static sdmmc_slot_config_t sd_slot() {
   return slot;
 }
 
-static sdmmc_card_t *sd_card;  // mounted at /sd for good by badge_sd_mount()
+static sdmmc_card_t *sd_card;  // mounted at /sd by sd_mount()
+static bool sd_used;           // an app may have a file open on it
+static const char *sd_error = "";
+extern "C" const char *badge_file_error() { return sd_error; }
 
-// The card's FAT at /sd, for Doom's WAD (doom/doomgeneric_badge.c) and the videos: mounted at
-// the first call and kept, at 40 MHz (4.7 MB/s, docs/pdb-bringup-u2.md). 0 if there is none.
-extern "C" int badge_sd_mount() {
-  if (sd_card) return 1;
+// What FATFS reads and writes the card with. The driver's own functions take DMA memory from the heap for every
+// access that goes to PSRAM, and with Bluetooth and Wi-Fi on there is none: all go through sd_bounce, taken when
+// the card is mounted. FATFS lets one task at a time in here.
+static const size_t SD_BOUNCE = 4096;
+static uint8_t *sd_bounce;
+static DRESULT sd_move(uint8_t *in, const uint8_t *out, uint32_t sector, uint32_t n) {
+  const size_t size = sd_card->csd.sector_size, most = SD_BOUNCE / size;
+  for (uint32_t k; n; n -= k, sector += k) {
+    k = min((size_t)n, most);
+    if (out) memcpy(sd_bounce, out, k * size), out += k * size;
+    if ((out ? sdmmc_write_sectors(sd_card, sd_bounce, sector, k) : sdmmc_read_sectors(sd_card, sd_bounce, sector, k)) != ESP_OK) return RES_ERROR;
+    if (in) memcpy(in, sd_bounce, k * size), in += k * size;
+  }
+  return RES_OK;
+}
+static const ff_diskio_impl_t SD_IO = {
+    [](BYTE) -> DSTATUS { return 0; },
+    [](BYTE) -> DSTATUS { return 0; },
+    [](BYTE, BYTE *to, DWORD sector, UINT n) { return sd_move(to, NULL, sector, n); },
+    [](BYTE, const BYTE *from, DWORD sector, UINT n) { return sd_move(NULL, from, sector, n); },
+    [](BYTE, BYTE what, void *answer) {
+      if (what == CTRL_SYNC) return RES_OK;
+      if (what == GET_SECTOR_COUNT) return *(DWORD *)answer = sd_card->csd.capacity, RES_OK;
+      if (what == GET_SECTOR_SIZE) return *(WORD *)answer = sd_card->csd.sector_size, RES_OK;
+      return RES_ERROR;
+    },
+};
+
+static void sd_unmount() {
+  esp_vfs_fat_sdcard_unmount("/sd", sd_card);
+  heap_caps_free(sd_bounce);
+  sd_card = NULL, sd_bounce = NULL;
+}
+
+// The card's FAT at /sd, at 40 MHz (4.7 MB/s, docs/pdb-bringup-u2.md). setup() does it before Bluetooth and
+// Wi-Fi take the memory it needs; later, this is for a card put in since.
+static bool sd_mount() {
+  if (sd_card) return true;
   sdmmc_host_t host = SDMMC_HOST_DEFAULT();
   host.max_freq_khz = SDMMC_FREQ_HIGHSPEED;
   sdmmc_slot_config_t slot = sd_slot();
   esp_vfs_fat_sdmmc_mount_config_t mount = VFS_FAT_MOUNT_DEFAULT_CONFIG();  // does not format
-  esp_err_t e = esp_vfs_fat_sdmmc_mount("/sd", &host, &slot, &mount, &sd_card);
-  if (e != ESP_OK) con.printf("sd: no FAT file system: %s\n", esp_err_to_name(e)), sd_card = NULL;
-  return sd_card != NULL;
+  esp_err_t e = ESP_ERR_NO_MEM;
+  if ((sd_bounce = (uint8_t *)heap_caps_malloc(SD_BOUNCE, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL))) e = esp_vfs_fat_sdmmc_mount("/sd", &host, &slot, &mount, &sd_card);
+  if (e == ESP_OK) return ff_diskio_register(ff_diskio_get_pdrv_card(sd_card), &SD_IO), true;
+  heap_caps_free(sd_bounce);
+  sd_card = NULL, sd_bounce = NULL;
+  sd_error = e == ESP_ERR_NO_MEM ? "NO MEMORY" : e == ESP_FAIL ? "NOT FAT32" : "NO CARD";
+  con.printf("sd: %s: %s\n", sd_error, esp_err_to_name(e));
+  return false;
 }
+extern "C" int badge_sd_mount() { return sd_used = sd_mount(); }  // for the apps, Doom's too (doom/doomgeneric_badge.c)
 
 // A file from the card for the running app (src/core/badge_app.h), in PSRAM: read once, so that a slow
 // card cannot hold up a frame later on.
@@ -1089,15 +1134,17 @@ const uint8_t *badge_file(const char *name, size_t &bytes) {
   const uint32_t t0 = millis();
   int fd = open(path, O_RDONLY);
   const off_t size = fd < 0 ? -1 : lseek(fd, 0, SEEK_END);
-  const bool room = sd_buf_take();  // straight into PSRAM the driver would go sector by sector
-  if (size > 0 && size <= (off_t)MOST && room && lseek(fd, 0, SEEK_SET) == 0) file_bytes = (uint8_t *)heap_caps_malloc(size, MALLOC_CAP_SPIRAM);
   bytes = 0;
-  for (ssize_t n; file_bytes && bytes < (size_t)size && (n = read(fd, sd_buf, sd_chunk)) > 0; bytes += n) memcpy(file_bytes + bytes, sd_buf, min((size_t)n, (size_t)size - bytes));
-  sd_buf_drop();
+  sd_error = fd < 0 && errno == ENOENT ? "" : size <= 0 ? "BAD CARD" : size > (off_t)MOST ? "TOO BIG" : "NO MEMORY";
+  if (size > 0 && size <= (off_t)MOST && (file_bytes = (uint8_t *)heap_caps_malloc(size, MALLOC_CAP_SPIRAM))) {
+    sd_error = "BAD CARD";
+    lseek(fd, 0, SEEK_SET);
+    for (ssize_t n; bytes < (size_t)size && (n = read(fd, file_bytes + bytes, size - bytes)) > 0;) bytes += n;
+    if (bytes != (size_t)size) badge_file_drop();
+  }
   if (fd >= 0) close(fd);
-  if (file_bytes && bytes != (size_t)size) badge_file_drop();
   if (file_bytes) con.printf("sd: %s, %u kB in %lu ms\n", name, (unsigned)(bytes / 1000), (unsigned long)(millis() - t0));
-  else con.printf("sd: %s missing, unreadable or too big\n", name);
+  else con.printf("sd: %s: %s\n", name, *sd_error ? sd_error : "not on the card");
   return file_bytes;
 }
 
@@ -1152,10 +1199,11 @@ static void put_command(const String &line) {
 }
 
 static void sd_check(long mhz, bool write_too) {
-  if (sd_card) {  // its checks would take the bus from under the mounted card
+  if (sd_card && sd_used) {  // its checks would take the bus from under the mounted card
     con.println("sd: in use until the next reset");
     return;
   }
+  if (sd_card) sd_unmount();  // the next app that wants a file mounts it again
   sdmmc_host_t host = SDMMC_HOST_DEFAULT();
   host.max_freq_khz = mhz > 0 ? mhz * 1000 : SDMMC_FREQ_DEFAULT;
   sdmmc_slot_config_t slot = sd_slot();
@@ -1672,6 +1720,7 @@ void setup() {
   imu_config(boot);
   for (uint8_t pin : BUTTONS) pinMode(pin, INPUT_PULLUP);
   settings.begin("badge");
+  sd_mount();  // before Bluetooth and Wi-Fi can take the memory
   ui.set = settings_load(settings);
   ui_saved = ui.set;
   if (!net_load(settings, net_config)) {

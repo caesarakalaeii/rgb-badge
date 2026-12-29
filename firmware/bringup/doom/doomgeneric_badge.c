@@ -11,6 +11,7 @@
 // caller instead, and the engine stays stopped. The link wraps I_Error and
 // the screen wipe (doom.py: the melt would block for a second and is lost at
 // 64 x 40 anyway).
+#include <errno.h>
 #include <setjmp.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -62,6 +63,7 @@ int __wrap_wipe_ScreenWipe(int kind, int x, int y, int w, int h, int tics) {
 #include "freertos/task.h"
 
 int badge_sd_mount(void);  // src/main.cpp: the microSD card's FAT at /sd
+const char *badge_file_error(void);  // why not
 
 // The engine needs 9.3 kB of stack (on the host), more than the loop task's
 // 8 kB, and internal RAM is short. So it runs on a task of its own with 32 kB
@@ -108,10 +110,10 @@ static int start(void) {
 int doom_badge_start(const char *path) {
   if (running || error[0]) return running;
 #ifdef ESP_PLATFORM
-  if (!badge_sd_mount()) return strcpy(error, "NO CARD"), 0;
+  if (!badge_sd_mount()) return strcpy(error, badge_file_error()), 0;
 #endif
   FILE *f = fopen(path, "rb");
-  if (!f) return strcpy(error, "NO WAD"), 0;
+  if (!f) return strcpy(error, errno == ENOENT ? "NO WAD" : "BAD CARD"), 0;
   fclose(f);
   void *zone = malloc(atoi(ZONE_MB) << 20);  // the engine would end the program without it
   if (!zone) return strcpy(error, "NO MEMORY"), 0;

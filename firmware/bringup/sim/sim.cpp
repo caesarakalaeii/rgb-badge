@@ -22,6 +22,7 @@ const uint8_t *badge_file(const char *name, size_t &bytes) {
   return nullptr;
 }
 void badge_file_drop() {}
+const char *badge_file_error() { return ""; }
 
 static Badge badge;
 static uint8_t grb[LANES][LANE_LEDS * 3];

@@ -119,8 +119,9 @@ inline void video_file_frame(VideoApp &a, const char *file, BadgeFrame &f, Badge
   badge_colour(f.light, GREY, c);
   memset(grb, 0, sizeof(BadgeGrb));
   if (a.step != 3) return (void)badge_text(grb, (LED_W - badge_text_width("LOADING")) / 2, 30, "LOADING", c);
-  badge_text(grb, (LED_W - badge_text_width("NOT ON")) / 2, 18, "NOT ON", c);
-  badge_text(grb, (LED_W - badge_text_width("THE CARD")) / 2, 26, "THE CARD", c);
+  const char *why = badge_file_error();
+  if (!*why) badge_text(grb, (LED_W - badge_text_width("NOT ON")) / 2, 18, "NOT ON", c), why = "THE CARD";
+  badge_text(grb, (LED_W - badge_text_width(why)) / 2, 26, why, c);
   if (char *dot = strchr(name, '.')) *dot = 0;
   badge_text(grb, (LED_W - badge_text_width(name)) / 2, 40, name, c);
 }

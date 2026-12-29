@@ -8,6 +8,7 @@
 
 static std::vector<uint32_t> card_file;  // of words, so that it begins at a multiple of 4
 void badge_file_drop() { card_file.clear(); }
+const char *badge_file_error() { return ""; }
 const uint8_t *badge_file(const char *name, size_t &bytes) {
   badge_file_drop();
   FILE *f = fopen((std::string("sd/") + name).c_str(), "rb");
