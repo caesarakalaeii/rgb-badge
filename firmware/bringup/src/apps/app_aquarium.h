@@ -21,7 +21,8 @@ constexpr float AQUA_AIR = 0.14f, AQUA_SAND = 0.05f;        // shares of the mat
 constexpr float AQUA_COME_S = 5, AQUA_LAY_S = 13, AQUA_LEAVE_S = 15, AQUA_HOME_S = 19, AQUA_LAY_HOME_S = 25, AQUA_OVER_S = 27;
 constexpr float AQUA_REST_S = 120;                          // until the next visit
 constexpr int AQUA_COLS = 78;                               // the surface, one height per LED along the horizon
-constexpr float AQUA_WAVE = 45, AQUA_FRIGHT_G = 0.6f;       // LEDs a second; a jolt that frightens the fish
+constexpr float AQUA_WAVE = 30, AQUA_THICK = 12;            // how fast waves run, LEDs a second; how soon short ones fade
+constexpr float AQUA_FRIGHT_G = 0.6f;                       // a jolt that frightens the fish
 
 enum : uint8_t { AQ_NONE, AQ_EGG, AQ_FISH, AQ_DEAD };
 constexpr uint8_t AQUA_COLOUR[8][3] = {{16, 6, 0}, {14, 11, 0}, {16, 2, 7}, {6, 15, 0}, {12, 12, 12}, {16, 1, 0}, {10, 3, 16}, {0, 14, 7}};
@@ -49,6 +50,7 @@ struct AquaApp {
   float hs, hh, top, sand;  // half the matrix along s and h; the h of the still surface and of the sand
   float t, second, idle;
   float wave[AQUA_COLS], speed[AQUA_COLS];  // the surface above its rest
+  float push;             // what drives it, smoothed: a hand's tremor makes no waves
   AquaFish fish[AQUA_MAX], guest[AQUA_MAX];
   AquaBit flake[AQUA_FLAKES], bubble[AQUA_BUBBLES];
   float visit, rest;  // seconds since the visit began, 0 without one; until the next may begin
@@ -157,8 +159,10 @@ inline void aqua_sense(AquaApp &a, const BadgeFrame &f, float &jolt_s, float &jo
   float jolt[2], turn = -f.gyro[2] * f.dt * 0.01745329f;  // the badge turns clockwise, the world the other way
   for (int i = 0; i < 3; i++) a.slow[i] += (f.acc[i] - a.slow[i]) * fminf(1, 3 * f.dt);
   for (int i = 0; i < 2; i++) jolt[i] = f.acc[i] - a.slow[i];
-  if (hypotf(f.acc[0], f.acc[1]) > 0.3f)
-    turn += atan2f(a.dx * f.acc[1] - a.dy * f.acc[0], a.dx * f.acc[0] + a.dy * f.acc[1]) * fminf(1, 3 * f.dt);
+  if (hypotf(f.acc[0], f.acc[1]) > 0.3f) {  // slowly if it is only a little off, or every step would rock the horizon
+    const float off = atan2f(a.dx * f.acc[1] - a.dy * f.acc[0], a.dx * f.acc[0] + a.dy * f.acc[1]);
+    turn += off * fminf(1, (0.8f + 4 * off * off) * f.dt);
+  }
   const float c = cosf(turn), n = sinf(turn), x = a.dx * c - a.dy * n, y = a.dx * n + a.dy * c, r = 1 / hypotf(x, y);
   a.dx = x * r, a.dy = y * r;
   jolt_s = jolt[0] * a.dy - jolt[1] * a.dx, jolt_h = jolt[0] * a.dx + jolt[1] * a.dy;
@@ -168,11 +172,17 @@ inline void aqua_sense(AquaApp &a, const BadgeFrame &f, float &jolt_s, float &jo
 inline void aqua_waves(AquaApp &a, float slope, float dt) {
   const int lo = aqua_col(-a.hs), hi = aqua_col(a.hs), steps = (int)ceilf(dt * 60);  // small enough to be stable
   const float step = dt / steps;
-  slope = badge_clamp(slope, -0.7f, 0.7f);
+  a.push += (slope - a.push) * fminf(1, 6 * dt);
+  slope = badge_clamp(a.push, -0.7f, 0.7f);
   for (int k = 0; k < steps; k++) {
     for (int i = lo; i <= hi; i++) {
       const float before = i > lo ? a.wave[i - 1] - a.wave[i] : -slope, after = i < hi ? a.wave[i + 1] - a.wave[i] : slope;
       a.speed[i] += (AQUA_WAVE * AQUA_WAVE * (before + after) - 1.5f * a.speed[i]) * step;
+    }
+    float last = a.speed[lo];  // neighbours drag each other along
+    for (int i = lo; i <= hi; i++) {
+      const float mine = a.speed[i], after = i < hi ? a.speed[i + 1] : mine;
+      a.speed[i] += AQUA_THICK * (last + after - 2 * mine) * step, last = mine;
     }
     for (int i = lo; i <= hi; i++) a.wave[i] = badge_clamp((a.wave[i] + a.speed[i] * step) * (1 - 0.3f * step), -9, 9);
   }
@@ -367,6 +377,9 @@ inline void aqua_draw(const AquaApp &a, BadgeGrb grb, float light) {
   static const uint8_t WEED[3] = {0, 6, 1}, FLAKE[3] = {16, 9, 1}, BUBBLE[3] = {5, 9, 12}, EGG[3] = {15, 9, 7};
   static const uint8_t SAND[2][3] = {{6, 4, 1}, {4, 2, 0}}, FOAM[3] = {4, 10, 14};
   uint8_t sand[2][3], foam[3], deep[4][3], c[3];
+  auto mix = [](uint8_t to[3], const uint8_t rgb[3], float k) {
+    for (int i = 0; i < 3; i++) to[i] = (uint8_t)(to[i] + (rgb[i] - to[i]) * k + 0.5f);
+  };
   for (int i = 0; i < 2; i++) badge_colour(light, SAND[i], sand[i]);
   badge_colour(light, FOAM, foam);
   for (int i = 0; i < 4; i++) {  // darker with the depth
@@ -380,16 +393,20 @@ inline void aqua_draw(const AquaApp &a, BadgeGrb grb, float light) {
     for (int x = 0; x < LED_W; x++) {
       const float px = x + 0.5f - LED_W * 0.5f, py = y + 0.5f - LED_H * 0.5f, s = px * a.dy - py * a.dx, h = px * a.dx + py * a.dy;
       const int col = aqua_col(s);
-      const float under = h - a.top + a.wave[col];
-      if (under < 0) continue;
-      if (h > a.sand) led_set(grb, x, y, sand[(x * 7 + y * 13) % 5 < 2]);
-      else if (under < 1) led_set(grb, x, y, foam);
-      else led_set(grb, x, y, deep[(int)badge_clamp(under * per_h - ray[col], 0, 3)]);
+      const float part = badge_clamp(s + AQUA_COLS / 2 - col, 0, 1), under = h - a.top + a.wave[col] + (a.wave[col + (col < AQUA_COLS - 1)] - a.wave[col]) * part;
+      if (under < -1) continue;
+      // Every edge is shared by the LEDs on both sides of it, so that it glides instead of jumping.
+      uint8_t rgb[3] = {};
+      mix(rgb, deep[(int)badge_clamp((h - a.top) * per_h - ray[col], 0, 3)], badge_clamp(under + 0.5f, 0, 1));
+      if (h > a.sand - 0.5f) mix(rgb, sand[(x * 7 + y * 13) % 5 < 2], fminf(1, h - a.sand + 0.5f));
+      if (under < 1) mix(rgb, foam, 1 - fabsf(under));
+      led_set(grb, x, y, rgb);
     }
   badge_colour(light, WEED, c);
   for (int k = 0; k < 2; k++) {  // two weeds of brackets
     float s = (k ? 0.55f : -0.65f) * a.hs, h = a.sand;
     aqua_keep(a, s, h, 2, 0);
+    s += 0.3f;  // upright it would stand right between two columns, and flicker
     for (int v = 0; v < (k ? 14 : 20); v++) {
       const int bend = (v / 5 + (int)(a.t * 0.8f)) & 1, row = v % 5, u = (row == 0 || row == 4) != (bend == 1);
       aqua_plot(a, grb, s + u, h - 1 - v, 0, 0, c);
