@@ -15,7 +15,7 @@
 #include <string.h>
 #include "core/meet.h"
 
-enum : uint8_t { LINK_NONE, LINK_RADAR, LINK_DUEL, LINK_SYNC, LINK_TAG };  // BadgeApp::link, the app a packet belongs to
+enum : uint8_t { LINK_NONE, LINK_RADAR, LINK_DUEL, LINK_SYNC, LINK_TAG, LINK_AQUARIUM };  // BadgeApp::link, the app a packet belongs to
 constexpr uint8_t LINK_VERSION = 3;  // another version's packets are ignored
 constexpr int LINK_DATA = 24;
 constexpr uint32_t LINK_SEND_MS = 100;

@@ -37,7 +37,7 @@ be able to change them from a phone, whatever its browser.
 - **Browsers let any web site open a WebSocket,** so the page has to say a random key first. It gets the key with the
   settings, which other sites cannot read.
 - **Upside down, the badge can show a link as a QR code.** The page has the switch and the link, up to 78 characters:
-  a code of 33 modules is the largest that fits. The app waits meanwhile. Not in RADAR, SYNC, DUEL or TAG.
+  a code of 33 modules is the largest that fits. The app waits meanwhile. Not in RADAR, SYNC, DUEL, TAG or AQUARIUM.
 - **Which network:** one the badge knows, such as the owner's hotspot. It looks again
   every 3 s, and the matrix counts down. If none comes up within 20 s, the
   badge opens its own, `BADGE-` and four digits of its hardware address. One it has found by then gets 10 s more
@@ -64,7 +64,7 @@ be able to change them from a phone, whatever its browser.
 - The page uses plain HTTP. On a shared network, someone who can read its traffic sees the passwords saved, and anyone on it
   could set an update password while SETUP is open. Use the badge's own network or your own hotspot.
 - Anyone on the same network can press the page's buttons, watch the matrix and change the link too.
-- Opening RADAR, SYNC, DUEL or TAG with the page's buttons ends the page. Only the badge's own buttons lead back.
+- Opening RADAR, SYNC, DUEL, TAG or AQUARIUM with the page's buttons ends the page. Only the badge's own buttons lead back.
 - Networks and passwords are stored unencrypted. Whoever has the badge and a USB cable can read them.
 - Bluetooth takes about 72 kB of internal RAM. Measured with the rail off: 90 kB were left with MEET on.
 - With WIFI on as well, `badge` had 22 kB left, less than the 30 kB the LEDs' DMA buffer needs, so the matrix could

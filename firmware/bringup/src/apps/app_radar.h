@@ -62,7 +62,7 @@ inline void radar_row(BadgeGrb grb, int row, const char *name, const char *value
 }
 
 inline void radar_numbers(const RadarApp &a, const Link &l, float light, BadgeGrb grb) {
-  static const char *const APPS[] = {"-", "RADAR", "DUEL", "SYNC", "TAG"};
+  static const char *const APPS[] = {"-", "RADAR", "DUEL", "SYNC", "TAG", "AQUA"};  // AQUARIUM does not fit beside APP
   const LinkPacket &p = l.in;
   const uint8_t *c = RADAR_COLOUR[l.zone];
   char s[16];

@@ -58,7 +58,7 @@ struct BadgeFrame {
   // press ended in this frame (holding it for BADGE_MENU_HOLD_S opens the menu instead).
   uint8_t pressed;
   float light;         // the LIGHT setting as a factor, 0.25 to 2 (1 as tuned)
-  uint16_t *best;      // this app's best score, kept over power cycles; 0 at first
+  uint16_t *best;      // this app's best score (AQUARIUM: its limit and its fish), kept over power cycles; 0 at first
   int8_t light_step;   // the app may set it: +1 one LIGHT step brighter, -1 dimmer
   const uint8_t *picture = nullptr;  // as in BadgeInput
   const char *name = BADGE_DEFAULT_NAME;  // the owner's, from the settings
