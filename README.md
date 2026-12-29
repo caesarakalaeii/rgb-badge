@@ -104,9 +104,10 @@ The badge's mode (`src/core/badge.h`) runs one app at a time and has a menu for 
 - Holding the middle button for 2.5 s opens the menu (5 s in DASH, BLEND and DOOM, where holding it is part of the game). A bar along the top row shows how long is left.
 - In the menu, the top and bottom buttons move the cursor and the middle button chooses. The menu is one scrolling list under three headings: SHOW, PLAY and SET. SET has LIGHT (brightness, 8 steps; 4 is each app as tuned), SOUND (whether apps hear the microphone) and WIFI (off by default; on, the badge joins the strongest network in range of those listed in `src/wifi_secret.h`, such as home and a phone's hotspot, for OTA updates and streaming).
 - The menu closes on its own after 30 s.
-- The badge keeps the app, the settings and each game's best score over a power cycle. They are stored by the app's name, so changing the app list does not mix them up.
+- The badge keeps the app, the settings and each game's best score over a power cycle. They are stored by the app's name, so changing the app list does not mix them up. AQUARIUM keeps its limit and its number of fish in place of a score, so the settings page's reset of the scores resets them too.
 - MEET (off by default) sends the badge's name over Bluetooth and notices other badges that do the same: KAOMOJI reacts to them, and SAVER says hello. Knocking two badges together is a high five. Anyone nearby can read the name while it is on.
 - SETUP opens the settings page: name, colours, scenes, apps in the menu, networks and passwords. Scan the QR code on the matrix, or type the address under it. The badge uses a network it knows or, after 20 s, opens its own ([ADR 0014](docs/adr/0014-setup-and-the-settings-page.md)). On a network it shows its address, and the code opens the page there; on its own network the code first joins the phone and then opens the page. Once the page has given it a network, it changes over to that. The top and bottom buttons pressed together forget all networks and start again with the badge's own. Any single button closes SETUP. While WIFI is on, the page is there without SETUP too, for anyone on the same network, but networks and passwords only change while SETUP is open.
+- On a network it knows, the badge has the same address every time, so the page can be bookmarked. If a phone's hotspot picks a new subnet when it is switched on, the first three numbers still change ([ADR 0014](docs/adr/0014-setup-and-the-settings-page.md)).
 - The name is `UWU` until it is set. It can have up to 64 characters: one that does not fit runs through. MEET sends the first 16.
 - No frame shows any colour above 16 of 255.
 
@@ -120,6 +121,7 @@ The apps, one header each (`src/apps/app_<name>.h`, listed in `src/core/apps.h`;
 | MASCOT | Caesar's character as a bust that reacts to tilt, shaking and sound | brighter / – / dimmer |
 | KAOMOJI | The owner's name at the top, and under it big text faces driven by the mascot's moods: calm, shock, panic, dizzy, dancing to beats, asleep | cheer it up / colour theme / annoy it |
 | FLUID | Water that stays level with the world | pour in / – / let out |
+| AQUARIUM | ASCII fish, `><('>`, in water that stays level with the world, and so do they; shaking makes waves and frightens them. Young ones grow with time and food, and each dies of age after two to four hours. When another badge with AQUARIUM is near, the grown fish swim off to visit it, its fish come here, and the guests lay eggs that hatch ([Two badges](#two-badges)) | feed / most fish allowed, 1 to 10 (then top: more, bottom: fewer, middle: back) / take one out |
 | BADAPPLE | Bad Apple!! sideways (top edge to the left), 4 greys, 30 fps, from the [microSD card](#files-on-the-card) (`host/badapple_art.py`) | back 10 s / pause / forward 10 s |
 | DOOMDEMO | 80 s of Doom's own demo, recorded at 35 fps in colour, sideways, from the card (`host/doomdemo_record.py`) | back 10 s / pause / forward 10 s |
 | CRYSIS | The first 48 s of a Crysis recording, in colour, sideways, from the card. `host/clip_art.py VIDEO NAME [START_S [SECONDS [FPS]]]` turns any video into such a file (the recording itself is not in the repo) | back 10 s / pause / forward 10 s |
@@ -155,9 +157,10 @@ for t in test/test_*.cpp; do g++ -std=c++17 -O2 -Isrc -o /tmp/t "$t" && /tmp/t |
 
 #### Two badges
 
-RADAR, SYNC, DUEL and TAG talk to another badge that runs the same app (RADAR sees one in any of the four). They need no network: the badges talk directly over the Wi-Fi radio, so a badge leaves its Wi-Fi network and pauses MEET while one of these apps runs: no OTA update, stream or settings page until it is left ([ADR 0015](docs/adr/0015-two-badges.md)).
+RADAR, SYNC, DUEL, TAG and AQUARIUM talk to another badge that runs the same app (RADAR sees one in any of the five). They need no network: the badges talk directly over the Wi-Fi radio, so a badge leaves its Wi-Fi network and pauses MEET while one of these apps runs: no OTA update, stream or settings page until it is left ([ADR 0015](docs/adr/0015-two-badges.md)).
 
 - To start DUEL or TAG, knock the badges together, or press both middle buttons within 2.5 s.
+- In AQUARIUM a visit starts by itself in the zones CLOSE and TOUCH and takes about half a minute; the next one can start two minutes later. A tank that is full, eggs included, gets no eggs. An empty tank gets a new fish when it is fed.
 - How near the other badge is comes from its signal, in dB; the radio cannot tell the direction. RADAR shows the strength and the zone, TOUCH, CLOSE, ROOM or FAR. The limits are `LINK_ZONE_DBM` in `src/core/link.h`. CLOSE has been tried with two badges and fits; the others are still guesses.
 - Both badges need the same version of this firmware's packets (`LINK_VERSION`), or they do not see each other.
 - `x1` on the USB console runs the radio without an app and prints a line a second, for trying the signal without a power bank; `x0` ends it.

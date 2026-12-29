@@ -12,9 +12,11 @@
 #include <ESPmDNS.h>
 #include <esp_mac.h>
 #include <esp_now.h>
+#include <esp_netif_net_stack.h>
 #include <esp_wifi.h>
 #include <esp_heap_caps.h>
 #include <lwip/sockets.h>
+#include <lwip/etharp.h>
 #include <esp_lcd_io_i80.h>
 #include <esp_lcd_panel_io.h>
 #include <driver/sdmmc_host.h>
@@ -226,6 +228,83 @@ static void net_join(bool fresh) {
   }
 }
 
+// The badge's address on a network it joined: the same one every time (wifi_pin()), so that the page stays
+// where it was. The network's own is needed first, to learn the subnet. The badge keeps that one if somebody
+// has the fixed one, or if the gateway stops answering: some networks only let addresses through that they gave.
+enum NetPin : uint8_t { PIN_LEASE, PIN_FREE, PIN_CHECK, PIN_BACK, PIN_DONE };
+static NetPin net_pin;
+static volatile bool net_lost;  // the link went down: what comes next may be another network
+
+struct NetArp {
+  ip4_addr_t ip;
+  bool forget, ask, known;
+};
+// Whether `ip` has answered an ARP request. forget: earlier answers do not count. ask: sends a request.
+static bool net_arp(uint32_t ip, bool forget, bool ask) {
+  NetArp arp = {{ip}, forget, ask, false};
+  esp_netif_tcpip_exec([](void *ctx) -> esp_err_t {  // lwIP's tables are its own task's
+    NetArp &a = *(NetArp *)ctx;
+    struct netif *lwip = (struct netif *)esp_netif_get_netif_impl(WiFi.STA.netif());
+    if (!lwip) return ESP_FAIL;
+    struct eth_addr *mac;
+    const ip4_addr_t *found;
+    if (a.forget) etharp_cleanup_netif(lwip);
+    a.known = etharp_find_addr(lwip, &a.ip, &mac, &found) >= 0;
+    if (a.ask && !a.known) etharp_request(lwip, &a.ip);
+    return ESP_OK;
+  }, &arp);
+  return arp.known;
+}
+
+static void net_pin_poll() {
+  static const uint32_t ASK_MS = 250, FREE_MS = 1000, CHECK_MS = 2000, BACK_MS = 10000;
+  static bool fixed;  // the address is not the network's
+  static uint32_t since, asked_at;
+  static IPAddress pin, gateway;
+  auto next = [](NetPin to) { net_pin = to, since = asked_at = millis(); };
+  auto lease = [] { WiFi.config(IPAddress(), IPAddress(), IPAddress()), fixed = false; };  // by DHCP again
+  if (net_lost) {
+    net_lost = false, net_pin = PIN_LEASE;
+    if (fixed) lease();
+  }
+  const uint32_t now = millis(), ip = WiFi.localIP();
+  if (net_pin == PIN_DONE || WiFi.status() != WL_CONNECTED) return;
+  const bool ask = now - asked_at >= ASK_MS;
+  switch (net_pin) {
+    case PIN_LEASE:
+      if (!ip) return;
+      gateway = WiFi.gatewayIP();
+      pin = IPAddress(htonl(wifi_pin(ntohl(ip), ntohl(gateway), ntohl(WiFi.subnetMask()), (uint32_t)(ESP.getEfuseMac() >> 32 & 0xFFFF))));
+      if (pin == IPAddress(ip) || !(uint32_t)gateway) return next(PIN_DONE);
+      net_arp(pin, true, true);
+      return next(PIN_FREE);
+    case PIN_FREE:
+      if (net_arp(pin, false, ask)) {
+        con.printf("wifi: %s is taken\n", pin.toString().c_str());
+        return next(PIN_DONE);
+      }
+      if (now - since < FREE_MS) break;
+      fixed = true;
+      if (!WiFi.config(pin, gateway, WiFi.subnetMask(), WiFi.dnsIP())) return lease(), next(PIN_BACK);
+      net_arp(gateway, true, true);
+      return next(PIN_CHECK);
+    case PIN_CHECK:
+      if (net_arp(gateway, false, ask)) return next(PIN_DONE);
+      if (now - since < CHECK_MS) break;
+      con.printf("wifi: no answer to %s\n", pin.toString().c_str());
+      lease();
+      return next(PIN_BACK);
+    case PIN_BACK:
+      if (ip) return next(PIN_DONE);
+      if (now - since > BACK_MS) WiFi.disconnect(), next(PIN_LEASE);  // net_join() starts over
+      return;
+    case PIN_DONE: return;
+  }
+  if (ask) asked_at = now;
+}
+
+static bool net_joined() { return WiFi.status() == WL_CONNECTED && !net_lost && net_pin == PIN_DONE; }  // and the address stays
+
 // Call often. On the network while wifi_wanted(), off it when not (the BADGE build's default,
 // docs/adr/0011). Once joined it starts OTA, the picture stream and, in the bench build only, the
 // TCP console; a new client replaces the old one.
@@ -237,6 +316,9 @@ static void net_poll() {
   if (net_own) return;
   const bool fresh = !net_on;
   if (fresh) {
+    static bool watched;
+    if (!watched) watched = WiFi.onEvent([](arduino_event_id_t) { net_lost = true; }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+    net_lost = true;  // nothing of the last time stays
     WiFi.mode(WIFI_STA);
     // Modem sleep put 70-90 ms on every round trip, and a streamed frame is more
     // than lwIP's TCP window, so the stream crawled at 3 frames a second. Beside
@@ -245,7 +327,8 @@ static void net_poll() {
     net_on = true;
   }
   net_join(fresh);
-  if (!net_up && WiFi.status() == WL_CONNECTED) net_services_start();
+  net_pin_poll();
+  if (!net_up && net_joined()) net_services_start();
   if (!net_up) return;
   if (net_config.ota[0]) ArduinoOTA.handle();
   if (server.hasClient()) con.net = server.accept();
@@ -317,7 +400,7 @@ static void page_apply(const BadgeSettings &was, const NetConfig &net_was) {
 static void page_poll() {
   static const uint32_t RETRY_MS = 2000;
   static uint32_t tried_at;
-  const bool joined = net_up && WiFi.status() == WL_CONNECTED, reachable = net_own || joined;
+  const bool joined = net_up && net_joined(), reachable = net_own || joined;
   const IPAddress at = net_own ? WiFi.softAPIP() : WiFi.localIP();
   const BadgeSettings was = ui.set;
   const NetConfig net_was = net_config;
@@ -357,7 +440,7 @@ static void setup_poll() {
   if (portal.setup_over()) return badge_setup_close(ui);
   if (!net_own) {
     const uint32_t waited = millis() - since;
-    if (net_up && WiFi.status() == WL_CONNECTED) {
+    if (net_up && net_joined()) {
       since = millis();
     } else if (net_config.n && waited < SETUP_JOIN_MS + (net_joining ? SETUP_FINISH_MS : 0)) {
       if (shown) shown = false, setup_begin(ui.screen);  // the network has gone

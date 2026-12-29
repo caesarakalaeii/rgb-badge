@@ -48,7 +48,9 @@ What other badges do with being near each other:
   for the same badge.
 - **DUEL commits before it reveals.** Each badge sends a hash of its choice
   and a random number, and both of those only after it has the other's hash.
-- **TAG has a referee,** the badge with the lower id. DUEL and SYNC have none.
+- **TAG has a referee,** the badge with the lower id. DUEL, SYNC and AQUARIUM have none.
+- **AQUARIUM needs the radio only to start a visit.** The packet lists the grown fish. From then on each
+  badge plays its part by its own clock, so a badge that goes away in the middle strands no fish.
 - **No contact swap, points for meetings or mesh.** With two badges there is
   nobody else to meet.
 
@@ -56,11 +58,12 @@ What other badges do with being near each other:
 
 - No OTA update, no stream, no settings page and no MEET while one of these
   apps runs.
-- The four apps and the radio take 25 kB of flash.
+- The first four apps and the radio take 25 kB of flash.
 - Packets are neither encrypted nor signed. Anyone nearby can read them, pose
   as a badge or spoil a game. `link_receive()` and the apps check what they
   use, and `test/test_link.cpp` feeds them random packets. The packets reach
-  neither the rail, nor the PD contract, nor any setting.
+  neither the rail, nor the PD contract, nor any setting. A visit in AQUARIUM can
+  add eggs, up to the owner's limit, and so change the number of fish it keeps.
 - One other badge at a time: the nearest, or the one a game is running with.
 - The radio uses the badge's hardware address, unlike MEET, so a badge can be
   recognised again while one of these apps runs.

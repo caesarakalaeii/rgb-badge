@@ -20,4 +20,5 @@
 19: balance ball through maze
 20: space invaders
 21: snake
+22: aquarium (ASCII fish, water and fish follow the IMU, eggs when a second badge is near)
 

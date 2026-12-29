@@ -1,5 +1,5 @@
 // g++ -std=c++17 -O2 -Isrc -o /tmp/test_link test/test_link.cpp && /tmp/test_link
-// Host check of src/core/link.h and the apps on it (RADAR, SYNC, DUEL, TAG): two whole badges with a
+// Host check of src/core/link.h and the apps on it (RADAR, SYNC, DUEL, TAG, AQUARIUM): two whole badges with a
 // radio between them that loses three packets in ten, and strangers who send whatever they like.
 #include <cassert>
 #include <cstdio>
@@ -187,8 +187,55 @@ int main() {
   bump(), run(1), B.on = false, run(5);
   assert(a.me.phase == TG_READY);
 
+  // AQUARIUM: near each other, the grown fish of both swim off, the other's come and lay eggs on both badges, everybody
+  // goes home, and the eggs hatch. Many times, as packets are lost at random.
+  auto of = [](Side &s, uint8_t state) {
+    int n = 0;
+    for (const AquaFish &f : app<AquaApp>(s).fish) n += f.state == state;
+    return n;
+  };
+  auto gone = [](Side &s) {  // all of its grown fish are beyond the glass
+    const AquaApp &q = app<AquaApp>(s);
+    for (const AquaFish &f : q.fish)
+      if (aqua_grown(f) && fabsf(f.s) < q.hs + 5) return false;
+    return true;
+  };
+  for (int visit = 0; visit < 20; visit++) {
+    both("AQUARIUM");
+    dbm = -65, run(5);  // in the same room is not near
+    assert(app<AquaApp>(A).visit == 0 && app<AquaApp>(B).visit == 0);
+    dbm = -45, run(1);
+    for (int i = 0; i < 100 && (app<AquaApp>(A).visit == 0 || app<AquaApp>(B).visit == 0); i++) run(0.1f);
+    AquaApp &qa = app<AquaApp>(A), &qb = app<AquaApp>(B);
+    assert(qa.visit > 0 && qb.visit > 0 && fabsf(qa.visit - qb.visit) < 2 && qa.side == -qb.side);
+    bool away_a = false, away_b = false;
+    for (int i = 0; i < 90; i++) run(0.1f), away_a |= gone(A), away_b |= gone(B);
+    assert(away_a && away_b);
+    run(12 - qa.visit > 0 ? 12 - qa.visit : 0);
+    for (int i = 0; i < AQUA_START; i++) assert(qa.guest[i].look == qb.fish[i].look && fabsf(qa.guest[i].s) < qa.hs);
+    if (visit % 2) A.on = false, run(1), A.on = true;  // the radio is not needed any more
+    run(AQUA_OVER_S - 10);
+    assert(of(A, AQ_EGG) == AQUA_CAP - AQUA_START && of(B, AQ_EGG) == AQUA_CAP - AQUA_START);
+    assert(qa.visit == 0 && qb.visit == 0 && of(A, AQ_FISH) == AQUA_START);
+    for (const AquaFish &f : qa.fish) assert(f.state != AQ_FISH || !f.away);
+    run(AQUA_HATCH_S * 1.5f);
+    assert(of(A, AQ_EGG) == 0 && of(A, AQ_FISH) == AQUA_CAP && of(B, AQ_FISH) == AQUA_CAP);
+    assert(qa.visit == 0);  // still near, but they rest
+  }
+  // The other badge goes off in the middle of it: the fish come home all the same.
+  both("AQUARIUM"), run(8);
+  assert(app<AquaApp>(A).visit > 0);
+  B.on = false, run(AQUA_OVER_S + 2);
+  assert(app<AquaApp>(A).visit == 0 && of(A, AQ_FISH) == AQUA_START);
+  for (const AquaFish &f : app<AquaApp>(A).fish) assert(f.state != AQ_FISH || !f.away);
+  // An empty tank gets eggs from the guests, and the other one from its own fish when they are back.
+  both("AQUARIUM");
+  dbm = -70, run(1), app<AquaApp>(B).fish[0].state = app<AquaApp>(B).fish[1].state = app<AquaApp>(B).fish[2].state = AQ_NONE;
+  dbm = -45, run(AQUA_OVER_S + 8);
+  assert(of(A, AQ_EGG) == AQUA_CAP - AQUA_START && of(B, AQ_EGG) == AQUA_CAP);
+
   // Strangers: any bytes behind a right head, at any moment, leave the apps standing (run this with -fsanitize=address,undefined too).
-  for (const char *name : {"RADAR", "SYNC", "DUEL", "TAG"}) {
+  for (const char *name : {"RADAR", "SYNC", "DUEL", "TAG", "AQUARIUM"}) {
     both(name);
     for (int i = 0; i < 6000; i++) {
       LinkPacket q;
@@ -202,5 +249,5 @@ int main() {
       if (A.b.menu || strcmp(BADGE_APPS[A.b.set.app].name, name)) both(name);
     }
   }
-  puts("link.h, app_radar.h, app_sync.h, app_duel.h and app_tag.h ok");
+  puts("link.h, app_radar.h, app_sync.h, app_duel.h, app_tag.h and app_aquarium.h ok");
 }
